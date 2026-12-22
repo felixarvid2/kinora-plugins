@@ -11,6 +11,8 @@ interface CliOptions {
   port: number;
   cacheDir: string;
   publicUrl?: string;
+  sourcesFile?: string;
+  torrentSites?: string;
 }
 
 function usage(): string {
@@ -24,9 +26,11 @@ function usage(): string {
     "  --port <number>        Port to listen on (default: 8787, or KINORA_ADDON_PORT)",
     "  --cache <folder>       Where BitTorrent pieces are kept (default: <tmp>/kinora-open-streams)",
     "  --public-url <url>     URL players use to reach this add-on (default: from host and port)",
+    "  --sources <file>       Where user-added pages to scrape are kept (default: config folder)",
+    "  --sites <list|off>     Torrent indexer sites to query (default: all, or KINORA_ADDON_SITES)",
     "  -h, --help             Show this help",
     "",
-    "Environment: KINORA_ADDON_HOST, KINORA_ADDON_PORT, KINORA_ADDON_CACHE, KINORA_ADDON_PUBLIC_URL",
+    "Environment: KINORA_ADDON_HOST, KINORA_ADDON_PORT, KINORA_ADDON_CACHE, KINORA_ADDON_PUBLIC_URL, KINORA_ADDON_SOURCES, KINORA_ADDON_SITES",
   ].join("\n");
 }
 
@@ -36,6 +40,8 @@ function parseArgs(argv: string[]): CliOptions | null {
     port: Number(process.env.KINORA_ADDON_PORT ?? 8787),
     cacheDir: process.env.KINORA_ADDON_CACHE ?? join(tmpdir(), "kinora-open-streams"),
     publicUrl: process.env.KINORA_ADDON_PUBLIC_URL,
+    sourcesFile: process.env.KINORA_ADDON_SOURCES,
+    torrentSites: process.env.KINORA_ADDON_SITES,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -49,6 +55,8 @@ function parseArgs(argv: string[]): CliOptions | null {
     else if (arg === "--port") options.port = Number(next());
     else if (arg === "--cache") options.cacheDir = next();
     else if (arg === "--public-url") options.publicUrl = next();
+    else if (arg === "--sources") options.sourcesFile = next();
+    else if (arg === "--sites") options.torrentSites = next();
     else throw new Error(`unknown option ${arg}`);
   }
   if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) {
@@ -76,12 +84,16 @@ async function main() {
     port: options.port,
     cacheDir: options.cacheDir,
     publicUrl: options.publicUrl,
+    sourcesFile: options.sourcesFile,
+    torrentSites: options.torrentSites,
   });
   await addon.listen();
   console.log(`Kinora Open Streams ${ADDON_VERSION}`);
   console.log(`  Add-on URL:     ${addon.url}/manifest.json`);
   console.log(`  Listening on:   ${options.host}:${addon.port}`);
   console.log(`  Stream cache:   ${options.cacheDir}`);
+  if (addon.sources.filePath) console.log(`  Custom sources: ${addon.sources.filePath}`);
+  console.log(`  Torrent sites:  ${addon.torrentSites ? `${addon.torrentSites.list().length} enabled` : "off"}`);
   console.log("Press Ctrl+C to stop.");
 
   let closing = false;

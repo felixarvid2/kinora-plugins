@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import parseTorrent, { type ParsedTorrent } from "parse-torrent";
 import WebTorrent, { type Torrent, type TorrentFile } from "webtorrent";
 import { ArchiveClient, extensionOf, isVideoFile, isValidArchiveId } from "./archive.js";
+import { buildMagnetUri, isValidInfoHash } from "./magnet.js";
 import type { TorrentFileInfo } from "./protocol.js";
 
 const READY_TIMEOUT_MS = 45_000;
@@ -50,6 +51,13 @@ export interface OpenedTorrentFile {
   name: string;
   infoHash: string;
   createReadStream(start: number, end: number): NodeJS.ReadableStream;
+}
+
+export interface MagnetFileOptions {
+  displayName?: string;
+  fileIndex?: number;
+  season?: number;
+  episode?: number;
 }
 
 interface Entry {
@@ -143,6 +151,86 @@ export class TorrentEngine {
     };
   }
 
+  /**
+   * Open a file from a torrent indexer magnet. The torrent metadata is not
+   * known until WebTorrent has met a peer, so the file is chosen after the
+   * torrent is ready: an explicit index, then an SxxEyy match, then the
+   * largest playable video.
+   */
+  async openMagnet(infoHash: string, options: MagnetFileOptions = {}): Promise<OpenedTorrentFile> {
+    const hash = infoHash.trim().toLowerCase();
+    if (!isValidInfoHash(hash)) throw new TorrentError("bad info hash", "not_found");
+    const key = `magnet:${hash}`;
+    const entry = await this.ensureMagnet(key, hash, options.displayName);
+    entry.lastUsed = Date.now();
+    const picked = pickMagnetFile(entry.torrent.files, options);
+    if (!picked) throw new TorrentError("that torrent has no playable video file", "not_found");
+    const { file } = picked;
+    return {
+      file,
+      size: file.length,
+      name: file.name,
+      infoHash: entry.torrent.infoHash,
+      createReadStream: (start, end) => file.createReadStream({ start, end }),
+    };
+  }
+
+  private async ensureMagnet(key: string, infoHash: string, displayName?: string): Promise<Entry> {
+    const existing = this.entries.get(key);
+    if (existing && !existing.torrent.destroyed) return existing;
+    if (existing) this.entries.delete(key);
+    const pending = this.starting.get(key);
+    if (pending) return pending;
+
+    const start = this.startMagnet(key, infoHash, displayName);
+    this.starting.set(key, start);
+    try {
+      const entry = await start;
+      this.entries.set(key, entry);
+      return entry;
+    } finally {
+      this.starting.delete(key);
+    }
+  }
+
+  private async startMagnet(key: string, infoHash: string, displayName?: string): Promise<Entry> {
+    const outDir = resolve(this.cacheDir, `magnet-${infoHash.slice(0, 16)}`);
+    mkdirSync(outDir, { recursive: true });
+    const torrent = this.client.add(buildMagnetUri(infoHash, displayName), {
+      path: outDir,
+      deselect: true,
+      destroyStoreOnDestroy: false,
+      strategy: "sequential",
+    });
+    try {
+      await waitUntilReady(torrent);
+    } catch (e) {
+      void this.client.remove(torrent, { destroyStore: false }).catch(() => undefined);
+      if (e instanceof TorrentError) throw e;
+      throw new TorrentError(`the magnet torrent could not be started: ${errorMessage(e)}`, "engine");
+    }
+    if (!torrent.files || torrent.files.length === 0) {
+      void this.client.remove(torrent, { destroyStore: false }).catch(() => undefined);
+      throw new TorrentError("the magnet torrent has no files", "not_found");
+    }
+    torrent.on("error", (e: unknown) => {
+      console.error(`[open-streams] magnet ${torrent.infoHash} error:`, errorMessage(e));
+      this.entries.delete(key);
+    });
+    const parsed: ParsedTorrent = {
+      infoHash: torrent.infoHash,
+      name: torrent.name,
+      length: torrent.length,
+      files: torrent.files.map((file, index) => ({
+        name: file.name,
+        path: file.path,
+        length: file.length,
+        offset: index,
+      })),
+    };
+    return { torrent, parsed, lastUsed: Date.now() };
+  }
+
   private async ensureTorrent(identifier: string, parsed: ParsedTorrent): Promise<Entry> {
     const existing = this.entries.get(identifier);
     if (existing && !existing.torrent.destroyed) return existing;
@@ -214,6 +302,29 @@ export class TorrentEngine {
       }
     });
   }
+}
+
+function pickMagnetFile(files: TorrentFile[], options: MagnetFileOptions): { file: TorrentFile; index: number } | null {
+  const candidates = files
+    .map((file, index) => ({ file, index }))
+    .filter(({ file }) => file.length >= 50_000 && isVideoFile(file.path || file.name));
+  if (candidates.length === 0) return null;
+  if (Number.isInteger(options.fileIndex)) {
+    const explicit = candidates.find(({ index }) => index === options.fileIndex);
+    if (explicit) return explicit;
+  }
+  if (options.season && options.episode) {
+    const s = String(options.season).padStart(2, "0");
+    const e = String(options.episode).padStart(2, "0");
+    const patterns = [
+      new RegExp(`s${s}e${e}(?!\\d)`, "i"),
+      new RegExp(`(?<![\\d])${options.season}x${e}(?![\\d])`, "i"),
+      new RegExp(`(?<![\\d])${options.season}[ ._-]${options.episode}(?![\\d])`, "i"),
+    ];
+    const matches = candidates.filter(({ file }) => patterns.some((re) => re.test(file.name) || re.test(file.path)));
+    if (matches.length > 0) return matches.sort((a, b) => b.file.length - a.file.length)[0]!;
+  }
+  return candidates.sort((a, b) => b.file.length - a.file.length)[0]!;
 }
 
 function waitUntilReady(torrent: Torrent): Promise<void> {

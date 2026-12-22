@@ -14,9 +14,17 @@ import {
   isCuratedSeriesItem,
   isOpenItem,
   isValidArchiveId,
+  parseYear,
 } from "./archive.js";
 import { curatedMoviesCatalog, curatedSeriesCatalog, type CatalogSort } from "./catalog.js";
 import { curatedSeries } from "./curated.js";
+import {
+  CUSTOM_CATALOG_PREFIX,
+  CUSTOM_ID_PREFIX,
+  CustomSourceError,
+  CustomSources,
+  defaultSourcesFile,
+} from "./customSources.js";
 import {
   ADDON_ID,
   CATALOG_ID,
@@ -29,14 +37,22 @@ import {
   manifest,
   metaResponse,
   parseSkip,
+  type StreamObject,
   type StreamsResponse,
 } from "./protocol.js";
 import { buildEpisodes, parseSeriesRequestId, type SeriesEpisode } from "./series.js";
-import { TorrentEngine, TorrentError, mimeTypeFor, type OpenedTorrentFile } from "./torrent.js";
+import { TorrentEngine, TorrentError, mimeTypeFor, type MagnetFileOptions, type OpenedTorrentFile } from "./torrent.js";
+import {
+  TorrentIndexers,
+  buildSiteStreams,
+  type TorrentSearchQuery,
+  type TorrentSiteSearch,
+} from "./torrentSites.js";
 
 export interface TorrentProvider {
   listFiles(identifier: string): Promise<Array<{ index: number; path: string; length: number }>>;
   open(identifier: string, fileIndex: number): Promise<OpenedTorrentFile>;
+  openMagnet?(infoHash: string, options?: MagnetFileOptions): Promise<OpenedTorrentFile>;
   activeTorrents: number;
   destroy(): Promise<void>;
 }
@@ -51,6 +67,16 @@ export interface AddonOptions {
   archive?: ArchiveClient;
   engine?: TorrentProvider;
   idleMs?: number;
+  /** Where user-added pages to scrape are stored. Defaults to the user's config folder. */
+  sourcesFile?: string;
+  /** A ready-made custom-source store, mostly for tests. */
+  customSources?: CustomSources;
+  /**
+   * Which built-in torrent indexers to query: a comma-separated list of
+   * Torrentio provider ids, "off" to disable them, a ready-made searcher, or
+   * omit for all providers.
+   */
+  torrentSites?: string | TorrentSiteSearch | false;
 }
 
 export interface RangeResult {
@@ -87,7 +113,7 @@ function baseHeaders(contentType: string): Record<string, string> {
   return {
     "Content-Type": contentType,
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Range, Content-Type, If-Range",
     "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
     "X-Content-Type-Options": "nosniff",
@@ -135,12 +161,103 @@ function parseTorrentPath(pathname: string): { identifier: string; index: number
   return { identifier, index: Number(match[2]) };
 }
 
+function parseMagnetPath(pathname: string): { infoHash: string; index?: number } | null {
+  const match = /^\/torrent\/magnet\/([a-fA-F0-9]{40})(?:\/(\d{1,3}))?$/.exec(pathname);
+  if (!match) return null;
+  return {
+    infoHash: match[1]!.toLowerCase(),
+    ...(match[2] !== undefined ? { index: Number(match[2]) } : {}),
+  };
+}
+
+function parseEpisodeParam(value: string | null): number | undefined {
+  if (value === null || value.trim() === "") return undefined;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 999 ? n : undefined;
+}
+
+function displayNameParam(value: string | null): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+  return cleaned || undefined;
+}
+
+const MAX_SITE_STREAMS = 15;
+
+function parseSiteSelection(value: string | undefined): TorrentSiteSearch | null {
+  if (value === undefined) return new TorrentIndexers();
+  const trimmed = value.trim();
+  if (!trimmed) return new TorrentIndexers();
+  if (/^(off|none|false|0)$/i.test(trimmed)) return null;
+  const ids = trimmed.split(/[,\s]+/).map((id) => id.trim()).filter(Boolean);
+  if (ids.length === 0) return new TorrentIndexers();
+  return new TorrentIndexers({ sites: ids });
+}
+
+function resolveTorrentSites(option: string | TorrentSiteSearch | false | undefined): TorrentSiteSearch | null {
+  if (option === false) return null;
+  if (option === undefined) return parseSiteSelection(undefined);
+  if (typeof option === "string") return parseSiteSelection(option);
+  return option;
+}
+
 function encodeRFC5987(value: string): string {
   return encodeURIComponent(value).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+/** Browser origins allowed to manage custom pages: Kinora's webview and this computer. */
+function isAllowedSourceOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (url.protocol === "tauri:") return true;
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "tauri.localhost";
+  } catch {
+    return false;
+  }
+}
+
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let failed = false;
+    req.on("data", (chunk: Buffer) => {
+      if (failed) return;
+      size += chunk.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        failed = true;
+        reject(new CustomSourceError("the request body is too large", "invalid"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("error", (e) => {
+      if (failed) return;
+      failed = true;
+      reject(new CustomSourceError(`could not read the request body: ${errorMessage(e)}`, "invalid"));
+    });
+    req.on("end", () => {
+      if (failed) return;
+      const text = Buffer.concat(chunks).toString("utf8").trim();
+      if (!text) {
+        reject(new CustomSourceError("the request body is empty; send JSON", "invalid"));
+        return;
+      }
+      try {
+        resolve(JSON.parse(text) as unknown);
+      } catch {
+        reject(new CustomSourceError("the request body is not valid JSON", "invalid"));
+      }
+    });
+  });
 }
 
 interface EpisodeCacheEntry {
@@ -153,6 +270,8 @@ export interface Addon {
   readonly server: Server;
   readonly archive: ArchiveClient;
   readonly engine: TorrentProvider;
+  readonly sources: CustomSources;
+  readonly torrentSites: TorrentSiteSearch | null;
   readonly port: number;
   readonly url: string;
   listen(): Promise<void>;
@@ -165,6 +284,8 @@ export function createAddon(options: AddonOptions = {}): Addon {
   const archive = options.archive ?? new ArchiveClient({ baseUrl: options.archiveBaseUrl ?? ARCHIVE_BASE });
   const ownsEngine = !options.engine;
   const engine = options.engine ?? new TorrentEngine(archive, { cacheDir, idleMs: options.idleMs });
+  const sources = options.customSources ?? new CustomSources({ filePath: options.sourcesFile ?? defaultSourcesFile() });
+  const torrentSites = resolveTorrentSites(options.torrentSites);
   let baseUrl = options.publicUrl?.replace(/\/+$/, "") ?? "";
   let port = options.port ?? 0;
   const episodeCache = new Map<string, EpisodeCacheEntry>();
@@ -197,22 +318,160 @@ export function createAddon(options: AddonOptions = {}): Addon {
     }
   };
 
+  const indexerStreams = async (
+    query: TorrentSearchQuery,
+    episode?: { season?: number; episode?: number },
+  ): Promise<StreamObject[]> => {
+    if (!torrentSites) return [];
+    let hits;
+    try {
+      hits = await torrentSites.search(query);
+    } catch (e) {
+      console.error("[open-streams] torrent site search failed:", errorMessage(e));
+      return [];
+    }
+    return buildSiteStreams(hits, baseUrl, {
+      ...(episode?.season !== undefined ? { season: episode.season } : {}),
+      ...(episode?.episode !== undefined ? { episode: episode.episode } : {}),
+      limit: MAX_SITE_STREAMS,
+    });
+  };
+
+  const mergeStreams = (archiveStreams: StreamsResponse, extra: StreamObject[]): StreamsResponse => {
+    if (extra.length === 0) return archiveStreams;
+    const torrents = archiveStreams.streams.filter((stream) => stream["x-kinora"].kind === "torrent");
+    const direct = archiveStreams.streams.filter((stream) => stream["x-kinora"].kind !== "torrent");
+    return { ...archiveStreams, streams: [...torrents, ...extra, ...direct] };
+  };
+
+  const serveTorrentFile = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    head: boolean,
+    opened: OpenedTorrentFile,
+    label: string,
+  ) => {
+    const rangeHeader = typeof req.headers.range === "string" ? req.headers.range : undefined;
+    const range = parseRange(rangeHeader, opened.size);
+    if (!range) {
+      res.writeHead(416, {
+        ...baseHeaders("application/octet-stream"),
+        "Content-Range": `bytes */${opened.size}`,
+      });
+      res.end();
+      return;
+    }
+    const length = range.end - range.start + 1;
+    const headers: Record<string, string> = {
+      ...baseHeaders(mimeTypeFor(opened.name)),
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(length),
+      "Cache-Control": "no-store",
+      "Content-Disposition": `inline; filename*=UTF-8''${encodeRFC5987(opened.name)}`,
+    };
+    if (range.partial) headers["Content-Range"] = `bytes ${range.start}-${range.end}/${opened.size}`;
+    res.writeHead(range.partial ? 206 : 200, headers);
+    if (head) {
+      res.end();
+      return;
+    }
+    const stream = opened.createReadStream(range.start, range.end);
+    let finished = false;
+    const fail = (e: unknown) => {
+      if (finished) return;
+      finished = true;
+      console.error(`[open-streams] stream ${label} failed:`, errorMessage(e));
+      if (!res.headersSent) sendJson(res, 502, { error: "the torrent stream failed" });
+      else res.destroy(e instanceof Error ? e : new Error(String(e)));
+    };
+    stream.on("error", fail);
+    res.on("close", () => {
+      finished = true;
+      if ("destroy" in stream && typeof stream.destroy === "function") stream.destroy();
+    });
+    stream.pipe(res);
+    res.on("finish", () => {
+      finished = true;
+    });
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const method = req.method ?? "GET";
+    const url = new URL(req.url ?? "/", "http://addon.local");
+    const path = url.pathname;
+    const isSourcesApi = path === "/sources" || path.startsWith("/sources/");
+    const origin = req.headers.origin;
+    if (isSourcesApi && origin && !isAllowedSourceOrigin(origin)) {
+      res.writeHead(403, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ error: "pages can only be managed from Kinora or this computer" }));
+      return;
+    }
     if (method === "OPTIONS") {
       res.writeHead(204, baseHeaders("text/plain; charset=utf-8"));
       res.end();
       return;
     }
-    if (method !== "GET" && method !== "HEAD") {
+    if (isSourcesApi) {
+      if (!["GET", "HEAD", "POST", "PUT", "DELETE"].includes(method)) {
+        sendJson(res, 405, { error: "only GET, HEAD, POST, PUT and DELETE are supported" });
+        return;
+      }
+    } else if (method !== "GET" && method !== "HEAD") {
       sendJson(res, 405, { error: "only GET and HEAD are supported" });
       return;
     }
     const head = method === "HEAD";
-    const url = new URL(req.url ?? "/", "http://addon.local");
-    const path = url.pathname;
 
     try {
+      if (isSourcesApi) {
+        if ((method === "GET" || method === "HEAD") && path === "/sources") {
+          sendJson(res, 200, { sources: sources.list() }, head);
+          return;
+        }
+        if (method === "POST" && path === "/sources") {
+          const body = await readJsonBody(req);
+          sendJson(res, 201, { source: sources.add(body) }, head);
+          return;
+        }
+        if (method === "POST" && path === "/sources/preview") {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, await sources.preview(body), head);
+          return;
+        }
+        const sourceMatch = /^\/sources\/([^/]+)$/.exec(path);
+        if (sourceMatch) {
+          const id = decodePart(sourceMatch[1]!);
+          if (!id) {
+            sendJson(res, 404, { error: "not found" }, head);
+            return;
+          }
+          if (method === "GET" || method === "HEAD") {
+            const source = sources.get(id);
+            if (!source) {
+              sendJson(res, 404, { error: `there is no source with id "${id}"` }, head);
+              return;
+            }
+            sendJson(res, 200, { source }, head);
+            return;
+          }
+          if (method === "PUT") {
+            const body = await readJsonBody(req);
+            sendJson(res, 200, { source: sources.update(id, body) }, head);
+            return;
+          }
+          if (method === "DELETE") {
+            if (!sources.remove(id)) {
+              sendJson(res, 404, { error: `there is no source with id "${id}"` }, head);
+              return;
+            }
+            sendJson(res, 200, { ok: true }, head);
+            return;
+          }
+        }
+        sendJson(res, 404, { error: "not found" }, head);
+        return;
+      }
+
       if (path === "/" || path === "/health") {
         sendJson(res, 200, {
           ok: true,
@@ -221,11 +480,17 @@ export function createAddon(options: AddonOptions = {}): Addon {
           version: ADDON_VERSION,
           manifest: `${baseUrl}/manifest.json`,
           activeTorrents: engine.activeTorrents,
+          customSources: sources.list().length,
+          torrentSites: torrentSites?.list().length ?? 0,
         }, head);
         return;
       }
+      if (path === "/sites") {
+        sendJson(res, 200, { sites: torrentSites?.list() ?? [] }, head);
+        return;
+      }
       if (path === "/manifest.json") {
-        sendJson(res, 200, { ...manifest(), behaviorHints: { configurable: false } }, head);
+        sendJson(res, 200, { ...manifest(sources.list()), behaviorHints: { configurable: false } }, head);
         return;
       }
 
@@ -237,11 +502,25 @@ export function createAddon(options: AddonOptions = {}): Addon {
         }
         const type = decodePart(match[1]!);
         const catalogId = decodePart(match[2]!);
+        if (!type || !catalogId) {
+          sendJson(res, 404, { error: "not found" }, head);
+          return;
+        }
         const extra = catalogExtra(match[3], url.searchParams);
         const search = (extra.get("search") ?? "").trim().slice(0, 100);
         const skip = parseSkip(extra.get("skip") ?? "0");
         const rows = 24;
 
+        if (catalogId.startsWith(CUSTOM_CATALOG_PREFIX)) {
+          const sourceId = catalogId.slice(CUSTOM_CATALOG_PREFIX.length);
+          const source = sources.get(sourceId);
+          if (!source || type !== source.type) {
+            sendJson(res, 404, { error: "unknown catalog" }, head);
+            return;
+          }
+          sendJson(res, 200, await sources.catalog(sourceId, { search, skip, rows }), head);
+          return;
+        }
         if (type === "movie" && (catalogId === CATALOG_MOVIES_POPULAR || catalogId === CATALOG_ID || catalogId === "open-streams")) {
           const result = await archive.search({ text: search, skip, rows });
           sendJson(res, 200, catalogResponse(result), head);
@@ -270,6 +549,14 @@ export function createAddon(options: AddonOptions = {}): Addon {
         const itemId = decodePart(match[2]!);
         if (!itemId || (type !== "movie" && type !== "series")) {
           sendJson(res, 404, { error: "not found" }, head);
+          return;
+        }
+        if (itemId.startsWith(CUSTOM_ID_PREFIX)) {
+          if (type !== "movie") {
+            sendJson(res, 404, { error: "unknown item id" }, head);
+            return;
+          }
+          sendJson(res, 200, await sources.metaForItem(itemId), head);
           return;
         }
         const identifier = identifierFromItemId(itemId);
@@ -306,6 +593,33 @@ export function createAddon(options: AddonOptions = {}): Addon {
           return;
         }
 
+        if (itemId.startsWith(CUSTOM_ID_PREFIX)) {
+          if (type !== "movie") {
+            sendJson(res, 200, empty, head);
+            return;
+          }
+          try {
+            const baseStreams = await sources.streamsForItem(itemId);
+            let extra: StreamObject[] = [];
+            if (torrentSites) {
+              try {
+                const { meta } = await sources.metaForItem(itemId);
+                extra = await indexerStreams({ title: meta.name, year: parseYear(meta.releaseInfo), type: "movie" });
+              } catch {
+                // The page streams still work when metadata (and so indexer lookup) is unavailable.
+              }
+            }
+            sendJson(res, 200, mergeStreams(baseStreams, extra), head);
+          } catch (e) {
+            if (e instanceof CustomSourceError && (e.code === "not_found" || e.code === "invalid")) {
+              sendJson(res, 200, empty, head);
+              return;
+            }
+            throw e;
+          }
+          return;
+        }
+
         if (type === "series") {
           const parsed = parseSeriesRequestId(itemId);
           if (!parsed) {
@@ -334,7 +648,19 @@ export function createAddon(options: AddonOptions = {}): Addon {
             torrentFiles: [],
             onlyFile: { index: episode.fileIndex, path: episode.path, length: episode.size },
           });
-          sendJson(res, 200, body, head);
+          const series = curatedSeries(parsed.identifier);
+          const details = ArchiveClient.details(entry.metadata);
+          const extra = await indexerStreams(
+            {
+              title: series?.name ?? details.title,
+              year: series?.year ?? details.year,
+              type: "series",
+              season: parsed.season,
+              episode: parsed.episode,
+            },
+            { season: parsed.season, episode: parsed.episode },
+          );
+          sendJson(res, 200, mergeStreams(body, extra), head);
           return;
         }
 
@@ -356,7 +682,32 @@ export function createAddon(options: AddonOptions = {}): Addon {
           torrentFiles,
           directOnly: torrentFiles.length === 0,
         });
-        sendJson(res, 200, body, head);
+        const details = ArchiveClient.details(metadata);
+        const extra = await indexerStreams({ title: details.title, year: details.year, type: "movie" });
+        sendJson(res, 200, mergeStreams(body, extra), head);
+        return;
+      }
+
+      if (path.startsWith("/torrent/magnet/")) {
+        const parsedMagnet = parseMagnetPath(path);
+        if (!parsedMagnet) {
+          sendJson(res, 404, { error: "not found" }, head);
+          return;
+        }
+        if (!engine.openMagnet) {
+          sendJson(res, 501, { error: "this torrent engine does not support magnet links" }, head);
+          return;
+        }
+        const season = parseEpisodeParam(url.searchParams.get("s"));
+        const episode = parseEpisodeParam(url.searchParams.get("e"));
+        const displayName = displayNameParam(url.searchParams.get("dn"));
+        const opened = await engine.openMagnet(parsedMagnet.infoHash, {
+          ...(displayName ? { displayName } : {}),
+          ...(season !== undefined ? { season } : {}),
+          ...(episode !== undefined ? { episode } : {}),
+          ...(parsedMagnet.index !== undefined ? { fileIndex: parsedMagnet.index } : {}),
+        });
+        await serveTorrentFile(req, res, head, opened, `magnet:${parsedMagnet.infoHash}`);
         return;
       }
 
@@ -367,53 +718,26 @@ export function createAddon(options: AddonOptions = {}): Addon {
           return;
         }
         const opened = await engine.open(parsed.identifier, parsed.index);
-        const rangeHeader = typeof req.headers.range === "string" ? req.headers.range : undefined;
-        const range = parseRange(rangeHeader, opened.size);
-        if (!range) {
-          res.writeHead(416, {
-            ...baseHeaders("application/octet-stream"),
-            "Content-Range": `bytes */${opened.size}`,
-          });
-          res.end();
-          return;
-        }
-        const length = range.end - range.start + 1;
-        const headers: Record<string, string> = {
-          ...baseHeaders(mimeTypeFor(opened.name)),
-          "Accept-Ranges": "bytes",
-          "Content-Length": String(length),
-          "Cache-Control": "no-store",
-          "Content-Disposition": `inline; filename*=UTF-8''${encodeRFC5987(opened.name)}`,
-        };
-        if (range.partial) headers["Content-Range"] = `bytes ${range.start}-${range.end}/${opened.size}`;
-        res.writeHead(range.partial ? 206 : 200, headers);
-        if (head) {
-          res.end();
-          return;
-        }
-        const stream = opened.createReadStream(range.start, range.end);
-        let finished = false;
-        const fail = (e: unknown) => {
-          if (finished) return;
-          finished = true;
-          console.error(`[open-streams] stream ${parsed.identifier}/${parsed.index} failed:`, errorMessage(e));
-          if (!res.headersSent) sendJson(res, 502, { error: "the torrent stream failed" });
-          else res.destroy(e instanceof Error ? e : new Error(String(e)));
-        };
-        stream.on("error", fail);
-        res.on("close", () => {
-          finished = true;
-          if ("destroy" in stream && typeof stream.destroy === "function") stream.destroy();
-        });
-        stream.pipe(res);
-        res.on("finish", () => {
-          finished = true;
-        });
+        await serveTorrentFile(req, res, head, opened, `${parsed.identifier}/${parsed.index}`);
         return;
       }
 
       sendJson(res, 404, { error: "not found" }, head);
     } catch (e) {
+      if (e instanceof CustomSourceError) {
+        const status =
+          e.code === "conflict"
+            ? 409
+            : e.code === "upstream"
+              ? 502
+              : e.code === "not_found"
+                ? 404
+                : path.startsWith("/sources")
+                  ? 400
+                  : 404;
+        sendJson(res, status, { error: e.message }, head);
+        return;
+      }
       if (e instanceof ArchiveError) {
         sendJson(res, e.code === "upstream" ? 502 : 404, { error: e.message }, head);
         return;
@@ -434,6 +758,8 @@ export function createAddon(options: AddonOptions = {}): Addon {
     server,
     archive,
     engine,
+    sources,
+    torrentSites,
     get port() {
       return port;
     },

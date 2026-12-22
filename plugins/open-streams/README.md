@@ -1,8 +1,8 @@
 # Open Streams
 
-A Stremio-protocol add-on for public-domain and openly licensed films and series from the Internet Archive. It finds the Archive's own BitTorrents, streams the chosen video file through a local range server backed by WebTorrent, and keeps a direct HTTPS link as a fallback.
+A Stremio-protocol add-on for public-domain and openly licensed films and series from the Internet Archive, plus live searches of the torrent sites Torrentio scrapes. It finds the Archive's own BitTorrents, streams the chosen video file through a local range server backed by WebTorrent, and keeps a direct HTTPS link as a fallback.
 
-It is the legal counterpart to a Torrentio-style stream add-on: the protocol and the streaming mechanics are the same, but the index is limited to open content.
+The Internet Archive catalogs are limited to open content. The optional torrent indexers use the same providers and streaming mechanics as a Torrentio-style add-on, without Torrentio's central database or debrid services; see [Torrent indexers](#torrent-indexers).
 
 ## Quick start
 
@@ -33,6 +33,8 @@ The add-on listens on `http://127.0.0.1:8787`:
 | `--port` | `KINORA_ADDON_PORT` | `8787` | Port to bind to. `0` picks a free port. |
 | `--cache` | `KINORA_ADDON_CACHE` | `<tmp>/kinora-open-streams` | Where WebTorrent writes pieces. Kept between plays so a film is not downloaded twice. |
 | `--public-url` | `KINORA_ADDON_PUBLIC_URL` | derived from host and port | Base URL that stream links handed to the player should use. Set this when the add-on is reached through a different address. |
+| `--sources` | `KINORA_ADDON_SOURCES` | `~/.config/kinora-open-streams/sources.json` | Where user-added pages to scrape are stored. |
+| `--sites` | `KINORA_ADDON_SITES` | all Torrentio providers | Comma-separated provider ids to query, or `off` to disable the torrent indexers. |
 
 ## Catalogs
 
@@ -58,20 +60,78 @@ Every stream has a quality label derived from the Archive's own width/height met
 
 Most public-domain films on the Archive are SD. HD and 4K sources exist mostly among the newer open films on the verified list.
 
+## Torrent indexers
+
+Every stream request for an Archive film, an Archive series episode or a page you added also searches the torrent providers Torrentio 0.0.15 scrapes:
+
+- **General** — YTS, EZTV, RARBG, 1337x, EXT, ThePirateBay, KickassTorrents, TorrentGalaxy, UIndex, Knaben, MagnetDL
+- **Anime** — HorribleSubs, NyaaSi, AnimeTosho, TokyoTosho, AniDex, nekoBT
+- **Regional** — Rutor, Rutracker (Russian), Comando, BluDV, MicoLeaoDublado (Portuguese), Torrent9 (French), ilCorSaRoNeRo (Italian), MejorTorrent, Wolfmax4k, Cinecalidad (Spanish), BestTorrents (Polish)
+
+The providers and their order come from Torrentio's provider table; the live scrapers live in [`src/torrentSites.ts`](src/torrentSites.ts). The add-on searches them directly (JSON APIs for YTS, ThePirateBay and Knaben, RSS for NyaaSi and TokyoTosho, and HTML search/detail pages for the rest) instead of keeping an index. Matching titles are filtered by the film's title and year, or by `SxxEyy` for an episode, then deduplicated by info hash and sorted by seeders and quality. Up to 15 indexer streams are added after the Archive torrents and before the HTTPS fallback.
+
+Some of these sites block automated requests with Cloudflare, change domains or are closed (RARBG closed in 2023, HorribleSubs in 2021); each site runs on its own and a failure only loses that site's results. Individual requests time out after 4.5 s, the whole lookup after 7 s, and answers are cached for five minutes. The `--sites` option takes a comma-separated list of ids (for example `--sites yts,thepiratebay,1337x`) or `off`; `/sites` shows which providers are enabled.
+
+Indexer results are magnet links. The add-on opens each magnet with WebTorrent when the player asks for a range, picks the requested episode from a multi-file torrent when it can, and serves the file through the same local range endpoint as Archive torrents. Pieces from indexer magnets are cached the same way under `--cache/magnet-<hash>`, and the same 20-minute idle stop applies.
+
+The sites are third-party services with their own content and rules. Only use them where you have the right to access the material, and follow the laws in your country.
+
+## Pages you add
+
+The add-on can scrape pages the user chooses on top of the Internet Archive catalogs. Recipes are stored in a JSON file (see `--sources` above) and can also be managed from Kinora's **Streams** page or the `/sources` HTTP routes.
+
+```json
+{
+  "sources": [
+    {
+      "id": "openfilms",
+      "name": "Open Films",
+      "type": "movie",
+      "url": "https://example.org/films?q={search}&page={page}",
+      "itemSelector": "article.film",
+      "titleSelector": "h2 a",
+      "linkSelector": "h2 a",
+      "posterSelector": "img",
+      "descriptionSelector": "p.summary",
+      "yearSelector": ".year",
+      "streamSelector": "video source, a[href$='.mp4']",
+      "streamAttribute": "src",
+      "streamRegex": "https?://\\S+\\.mp4"
+    }
+  ]
+}
+```
+
+- `url` is the list page, or a single item page when `itemSelector` is omitted. `{search}` is replaced with the encoded search text and `{page}` with a 1-based page number when present; without `{search}`, searches filter the scraped titles locally.
+- `itemSelector` picks one item per match. The title falls back to a heading, image alt text or link text; the link falls back to the first link in the item; the poster falls back to `og:image` on a single-item page. Description and year are optional.
+- `streamSelector` (with optional `streamAttribute`, default `src`/`href`/`data-*`) and `streamRegex` (group 1 or the whole match is the URL) say where the video links are. Leave both empty to find `<video>`/`source`/video-file links automatically, including escaped links in script tags.
+- `type` is `movie` for now; series are not supported for custom pages.
+- Item addresses must stay on the same site (ignoring `www.`) as the recipe. Pages are capped at 2 MiB and fetched with a 15 s timeout; responses are cached for five minutes.
+- Each recipe appears in the manifest as a catalog with id `custom-<id>` (type `movie`) and uses the `cs:` item id prefix (`cs:<sourceId>:<base64url(itemUrl)>`).
+- The recipe belongs to the user. Only add pages you have the right to use and follow the site's terms.
+
 ## HTTP surface
 
 | Route | Answer |
 | --- | --- |
-| `GET /manifest.json` | Add-on manifest: `movie` and `series`, four catalogs, `ia:` id prefix. |
+| `GET /manifest.json` | Add-on manifest: `movie` and `series`, four built-in catalogs, one `custom-<id>` catalog per added page, `ia:` and (when pages are added) `cs:` id prefixes. |
 | `GET /catalog/:type/:id.json` | Catalog previews (`meta` preview objects). |
 | `GET /catalog/:type/:id/search=...&skip=...json` | Same, filtered and paged. Query-string parameters work too. |
 | `GET /meta/:type/:id.json` | Film metadata, or series metadata with a `videos` episode list. |
-| `GET /stream/movie/ia:<identifier>.json` | Up to three torrent streams, then up to two direct HTTPS streams. |
-| `GET /stream/series/ia:<identifier>:<season>:<episode>.json` | The same for one episode's file. |
+| `GET /stream/movie/ia:<identifier>.json` | Up to three Archive torrent streams, up to 15 torrent indexer streams, then up to two direct HTTPS streams. |
+| `GET /stream/series/ia:<identifier>:<season>:<episode>.json` | The same for one episode's file, with indexer results searched by show title and `SxxEyy`. |
 | `GET /torrent/:identifier/:fileIndex` | The torrent file as an HTTP range stream (`206 Partial Content`). This is what the player opens. |
-| `GET /health` | Liveness and the number of active torrents. |
+| `GET /torrent/magnet/:infoHash?dn=...&s=...&e=...` | A magnet torrent from an indexer as the same HTTP range stream. `dn` is the display name and `s`/`e` pick an episode in a multi-file torrent. |
+| `GET /sites` | The enabled Torrentio-style indexers. |
+| `GET /health` | Liveness, the number of active torrents, the number of custom pages and the number of enabled indexers. |
+| `GET /sources` | The saved page recipes. |
+| `POST /sources` | Add a page recipe (`{ name, url, itemSelector, ... }`); answers `201 { source }`. |
+| `GET /sources/:id` | One saved recipe. |
+| `PUT /sources/:id` | Replace one recipe. |
+| `DELETE /sources/:id` | Remove one recipe. |
+| `POST /sources/preview` | Test an unsaved recipe: returns up to five scraped items and the first item's streams. |
 
-All answers carry CORS headers. `x-kinora` on meta and stream objects is an optional extension for Kinora's UI; standard Stremio clients can ignore it.
+All answers carry CORS headers. The `/sources` routes answer only requests without an `Origin` header or from Kinora's webview or a loopback origin, so a website cannot add pages or use the preview route to fetch other sites. `x-kinora` on meta and stream objects is an optional extension for Kinora's UI; standard Stremio clients can ignore it.
 
 The torrent endpoint accepts a single `Range: bytes=start-end`, `bytes=start-` or `bytes=-suffix` header, answers `HEAD`, and returns `416` with `Content-Range: bytes */<size>` for an unsatisfiable range.
 
@@ -84,21 +144,25 @@ The torrent endpoint accepts a single `Range: bytes=start-end`, `bytes=start-` o
 
 `createReadStream`'s `end` is inclusive, `Content-Range` is inclusive too, and the response length is `end - start + 1`.
 
+For a torrent indexer stream, `/stream/...` queries the enabled sites without starting a torrent. When the player opens `/torrent/magnet/<infoHash>`, the add-on adds the magnet to WebTorrent, waits for its metadata, chooses the episode file (or the largest video file) and streams the requested range from the swarm. The magnet cache is kept under `--cache/magnet-<hash>`.
+
 ## Tests
 
 ```sh
-npm test          # 38 unit and HTTP tests against a fake Archive upstream and a fake torrent provider
+npm test          # 62 unit, scraper-fixture and HTTP tests, no network needed
 npm run typecheck
 npm run smoke     # live: catalogs, search, 4K source, series episodes, real BitTorrent range reads
 ```
 
-The smoke test needs network access and takes roughly 15–30 seconds. It reads a few kilobytes from a popular film, a 4K film and a series episode.
+The smoke test needs network access and takes roughly 15–30 seconds. It reads a few kilobytes from a popular film, a 4K film and a series episode. The `npm test` fixture tests replace the torrent sites with fake JSON, RSS and HTML pages, so they do not depend on any site being up.
 
 ## Limits and notes
 
 - The Archive's licence metadata is uploader-supplied. The collection and curation filters cut down on abuse, but they cannot prove that an upload is lawful in every country.
 - The verified newest-films and series lists are deliberately short. They are easy to extend in `src/curated.ts` after checking an item's licence and files.
-- Only HTTP(S) stream URLs are offered. Magnet-only sources are not supported because the add-on itself is the torrent client.
+- Custom pages are scraped as the user configures them. The add-on does not check their licences or terms; that is the user's responsibility.
+- The torrent indexers are live scrapers of third-party sites. Sites can block requests, change markup or host tracker domains that disappear; that is why each site fails independently and results are cached briefly. The list mirrors Torrentio's provider table, not a guarantee that every site is reachable or legal where you live.
+- Player-facing stream URLs always stay on the add-on (`/torrent/...`). Magnet links are opened by the add-on's WebTorrent client, not handed to the player.
 - The add-on does not upload to other peers beyond what WebTorrent normally does while a torrent is active.
 - There is no account, debrid service, telemetry or remote configuration.
 
