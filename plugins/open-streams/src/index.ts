@@ -13,6 +13,7 @@ interface CliOptions {
   publicUrl?: string;
   sourcesFile?: string;
   torrentSites?: string;
+  subtitles?: string;
 }
 
 function usage(): string {
@@ -28,9 +29,10 @@ function usage(): string {
     "  --public-url <url>     URL players use to reach this add-on (default: from host and port)",
     "  --sources <file>       Where user-added pages to scrape are kept (default: config folder)",
     "  --sites <list|off>     Torrent indexer sites to query (default: all, or KINORA_ADDON_SITES)",
+    "  --subtitles <on|off>   Search OpenSubtitles for subtitles (default: on, or KINORA_ADDON_SUBTITLES)",
     "  -h, --help             Show this help",
     "",
-    "Environment: KINORA_ADDON_HOST, KINORA_ADDON_PORT, KINORA_ADDON_CACHE, KINORA_ADDON_PUBLIC_URL, KINORA_ADDON_SOURCES, KINORA_ADDON_SITES",
+    "Environment: KINORA_ADDON_HOST, KINORA_ADDON_PORT, KINORA_ADDON_CACHE, KINORA_ADDON_PUBLIC_URL, KINORA_ADDON_SOURCES, KINORA_ADDON_SITES, KINORA_ADDON_SUBTITLES",
   ].join("\n");
 }
 
@@ -42,6 +44,7 @@ function parseArgs(argv: string[]): CliOptions | null {
     publicUrl: process.env.KINORA_ADDON_PUBLIC_URL,
     sourcesFile: process.env.KINORA_ADDON_SOURCES,
     torrentSites: process.env.KINORA_ADDON_SITES,
+    subtitles: process.env.KINORA_ADDON_SUBTITLES,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -57,6 +60,7 @@ function parseArgs(argv: string[]): CliOptions | null {
     else if (arg === "--public-url") options.publicUrl = next();
     else if (arg === "--sources") options.sourcesFile = next();
     else if (arg === "--sites") options.torrentSites = next();
+    else if (arg === "--subtitles") options.subtitles = next();
     else throw new Error(`unknown option ${arg}`);
   }
   if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) {
@@ -86,6 +90,7 @@ async function main() {
     publicUrl: options.publicUrl,
     sourcesFile: options.sourcesFile,
     torrentSites: options.torrentSites,
+    subtitles: options.subtitles,
   });
   await addon.listen();
   console.log(`Kinora Open Streams ${ADDON_VERSION}`);
@@ -94,6 +99,7 @@ async function main() {
   console.log(`  Stream cache:   ${options.cacheDir}`);
   if (addon.sources.filePath) console.log(`  Custom sources: ${addon.sources.filePath}`);
   console.log(`  Torrent sites:  ${addon.torrentSites ? `${addon.torrentSites.list().length} enabled` : "off"}`);
+  console.log(`  Subtitles:      ${addon.subtitles ? "OpenSubtitles (via Cinemeta)" : "off"}`);
   console.log("Press Ctrl+C to stop.");
 
   let closing = false;

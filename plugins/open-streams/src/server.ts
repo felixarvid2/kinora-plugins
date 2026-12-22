@@ -15,6 +15,7 @@ import {
   isOpenItem,
   isValidArchiveId,
   parseYear,
+  type ArchiveMetadata,
 } from "./archive.js";
 import { curatedMoviesCatalog, curatedSeriesCatalog, type CatalogSort } from "./catalog.js";
 import { curatedSeries } from "./curated.js";
@@ -41,6 +42,7 @@ import {
   type StreamsResponse,
 } from "./protocol.js";
 import { buildEpisodes, parseSeriesRequestId, type SeriesEpisode } from "./series.js";
+import { OpenSubtitles, type SubtitleRequest, type SubtitleSearch } from "./subtitles.js";
 import { TorrentEngine, TorrentError, mimeTypeFor, type MagnetFileOptions, type OpenedTorrentFile } from "./torrent.js";
 import {
   TorrentIndexers,
@@ -77,6 +79,11 @@ export interface AddonOptions {
    * omit for all providers.
    */
   torrentSites?: string | TorrentSiteSearch | false;
+  /**
+   * Subtitle lookup: "off" to disable, a ready-made subtitle searcher, or
+   * omit for the built-in OpenSubtitles/Cinemeta lookup.
+   */
+  subtitles?: string | SubtitleSearch | false;
 }
 
 export interface RangeResult {
@@ -201,6 +208,25 @@ function resolveTorrentSites(option: string | TorrentSiteSearch | false | undefi
   return option;
 }
 
+function resolveSubtitles(option: string | SubtitleSearch | false | undefined): SubtitleSearch | null {
+  if (option === false) return null;
+  if (option === undefined) return new OpenSubtitles();
+  if (typeof option === "object") return option;
+  const trimmed = option.trim();
+  if (/^(off|none|false|0)$/i.test(trimmed)) return null;
+  return new OpenSubtitles();
+}
+
+function imdbFromMetadata(metadata: ArchiveMetadata): string | undefined {
+  for (const key of ["imdb_id", "imdbid", "imdb", "imdb-id"]) {
+    const value = metadata.metadata[key];
+    const raw = Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
+    const match = /\btt\d{5,10}\b/i.exec(raw);
+    if (match) return match[0].toLowerCase();
+  }
+  return undefined;
+}
+
 function encodeRFC5987(value: string): string {
   return encodeURIComponent(value).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
@@ -272,6 +298,7 @@ export interface Addon {
   readonly engine: TorrentProvider;
   readonly sources: CustomSources;
   readonly torrentSites: TorrentSiteSearch | null;
+  readonly subtitles: SubtitleSearch | null;
   readonly port: number;
   readonly url: string;
   listen(): Promise<void>;
@@ -286,6 +313,7 @@ export function createAddon(options: AddonOptions = {}): Addon {
   const engine = options.engine ?? new TorrentEngine(archive, { cacheDir, idleMs: options.idleMs });
   const sources = options.customSources ?? new CustomSources({ filePath: options.sourcesFile ?? defaultSourcesFile() });
   const torrentSites = resolveTorrentSites(options.torrentSites);
+  const subtitles = resolveSubtitles(options.subtitles);
   let baseUrl = options.publicUrl?.replace(/\/+$/, "") ?? "";
   let port = options.port ?? 0;
   const episodeCache = new Map<string, EpisodeCacheEntry>();
@@ -342,6 +370,50 @@ export function createAddon(options: AddonOptions = {}): Addon {
     const torrents = archiveStreams.streams.filter((stream) => stream["x-kinora"].kind === "torrent");
     const direct = archiveStreams.streams.filter((stream) => stream["x-kinora"].kind !== "torrent");
     return { ...archiveStreams, streams: [...torrents, ...extra, ...direct] };
+  };
+
+  const subtitleRequestFor = async (type: "movie" | "series", itemId: string): Promise<Omit<SubtitleRequest, "videoHash" | "videoSize" | "filename"> | null> => {
+    if (type === "series") {
+      const parsed = parseSeriesRequestId(itemId);
+      if (!parsed) return null;
+      const series = curatedSeries(parsed.identifier);
+      if (!series) return null;
+      let imdbId: string | undefined;
+      try {
+        imdbId = imdbFromMetadata(await archive.metadata(parsed.identifier));
+      } catch {
+        // The series name and year still resolve through Cinemeta.
+      }
+      return {
+        type: "series",
+        title: series.name,
+        year: series.year,
+        season: parsed.season,
+        episode: parsed.episode,
+        ...(imdbId ? { imdbId } : {}),
+      };
+    }
+    if (itemId.startsWith(CUSTOM_ID_PREFIX)) {
+      try {
+        const { meta } = await sources.metaForItem(itemId);
+        const year = parseYear(meta.releaseInfo);
+        return { type: "movie", title: meta.name, ...(year ? { year } : {}) };
+      } catch {
+        return null;
+      }
+    }
+    const identifier = identifierFromItemId(itemId);
+    if (!identifier) return null;
+    const metadata = await archive.metadata(identifier);
+    if (!isOpenItem(metadata)) return null;
+    const details = ArchiveClient.details(metadata);
+    const imdbId = imdbFromMetadata(metadata);
+    return {
+      type: "movie",
+      title: details.title,
+      ...(details.year ? { year: details.year } : {}),
+      ...(imdbId ? { imdbId } : {}),
+    };
   };
 
   const serveTorrentFile = async (
@@ -482,6 +554,7 @@ export function createAddon(options: AddonOptions = {}): Addon {
           activeTorrents: engine.activeTorrents,
           customSources: sources.list().length,
           torrentSites: torrentSites?.list().length ?? 0,
+          subtitles: subtitles !== null,
         }, head);
         return;
       }
@@ -490,7 +563,7 @@ export function createAddon(options: AddonOptions = {}): Addon {
         return;
       }
       if (path === "/manifest.json") {
-        sendJson(res, 200, { ...manifest(sources.list()), behaviorHints: { configurable: false } }, head);
+        sendJson(res, 200, { ...manifest(sources.list(), { subtitles: subtitles !== null }), behaviorHints: { configurable: false } }, head);
         return;
       }
 
@@ -576,6 +649,51 @@ export function createAddon(options: AddonOptions = {}): Addon {
         }
         const metadata = await archive.metadata(identifier);
         sendJson(res, 200, metaResponse(identifier, metadata), head);
+        return;
+      }
+
+      if (path.startsWith("/subtitles/")) {
+        const match = /^\/subtitles\/([^/]+)\/([^/]+?)(?:\/(.+))?\.json$/.exec(path);
+        if (!match) {
+          sendJson(res, 404, { error: "not found" }, head);
+          return;
+        }
+        const type = decodePart(match[1]!);
+        const itemId = decodePart(match[2]!);
+        const empty = { subtitles: [], cacheMaxAge: 600 };
+        if (!subtitles || !itemId || (type !== "movie" && type !== "series")) {
+          sendJson(res, 200, empty, head);
+          return;
+        }
+        const extra = catalogExtra(match[3], url.searchParams);
+        const videoHash = (extra.get("videoHash") ?? "").trim().slice(0, 80) || undefined;
+        const videoSizeNumber = Number(extra.get("videoSize") ?? "");
+        const videoSize = Number.isFinite(videoSizeNumber) && videoSizeNumber > 0 ? Math.round(videoSizeNumber) : undefined;
+        const filename = displayNameParam(extra.get("filename"));
+        let base: Omit<SubtitleRequest, "videoHash" | "videoSize" | "filename"> | null = null;
+        try {
+          base = await subtitleRequestFor(type, itemId);
+        } catch (e) {
+          if (!(e instanceof ArchiveError) && !(e instanceof CustomSourceError)) {
+            console.error("[open-streams] subtitle metadata lookup failed:", errorMessage(e));
+          }
+        }
+        if (!base) {
+          sendJson(res, 200, empty, head);
+          return;
+        }
+        try {
+          const found = await subtitles.search({
+            ...base,
+            ...(videoHash ? { videoHash } : {}),
+            ...(videoSize ? { videoSize } : {}),
+            ...(filename ? { filename } : {}),
+          });
+          sendJson(res, 200, { subtitles: found, cacheMaxAge: 1800 }, head);
+        } catch (e) {
+          console.error("[open-streams] subtitle search failed:", errorMessage(e));
+          sendJson(res, 200, { subtitles: [], cacheMaxAge: 300 }, head);
+        }
         return;
       }
 
@@ -760,6 +878,7 @@ export function createAddon(options: AddonOptions = {}): Addon {
     engine,
     sources,
     torrentSites,
+    subtitles,
     get port() {
       return port;
     },

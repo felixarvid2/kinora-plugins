@@ -1,6 +1,7 @@
 // Built-in torrent site search, covering the same set of providers Torrentio
 // scrapes (YTS, EZTV, 1337x, ThePirateBay, the anime trackers, and the
-// regional sites).
+// regional sites) plus a handful of additional public indexers (Bitsearch,
+// Torrents-CSV, LimeTorrents, TheRARBG, BTDigg, AniRena and SubsPlease).
 //
 // The add-on does not keep a central index. When a player asks for the
 // streams of a film or episode, the sites are searched live in parallel and
@@ -65,6 +66,14 @@ export const TORRENT_SITES: readonly TorrentSiteInfo[] = [
   { id: "wolfmax4k", name: "Wolfmax4k", homepage: "https://www.wolfmax4k.com", language: "es" },
   { id: "cinecalidad", name: "Cinecalidad", homepage: "https://www.cinecalidad.lat", language: "es" },
   { id: "besttorrents", name: "BestTorrents", homepage: "https://www.besttorrents.pl", language: "pl" },
+  // Additional public indexers found beyond Torrentio's provider table.
+  { id: "bitsearch", name: "Bitsearch", homepage: "https://bitsearch.eu", language: "en" },
+  { id: "torrentscsv", name: "Torrents-CSV", homepage: "https://torrents-csv.com", language: "en" },
+  { id: "limetorrents", name: "LimeTorrents", homepage: "https://www.limetorrents.fun", language: "en" },
+  { id: "therarbg", name: "TheRARBG", homepage: "https://therarbg.to", language: "en" },
+  { id: "btdig", name: "BTDigg", homepage: "https://btdig.com", language: "en" },
+  { id: "anirena", name: "AniRena", homepage: "https://www.anirena.com", language: "en", anime: true },
+  { id: "subsplease", name: "SubsPlease", homepage: "https://subsplease.org", language: "en", anime: true },
 ];
 
 export interface TorrentSearchQuery {
@@ -132,12 +141,18 @@ function requestSignal(ctx: SearchContext): AbortSignal {
   return AbortSignal.timeout(Math.max(1, Math.min(ctx.timeoutMs, remaining)));
 }
 
-async function fetchText(url: string, ctx: SearchContext, accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"): Promise<{ text: string; url: string }> {
+async function fetchText(
+  url: string,
+  ctx: SearchContext,
+  accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+  extraHeaders: Record<string, string> = {},
+): Promise<{ text: string; url: string }> {
   const response = await ctx.fetchImpl(url, {
     headers: {
       "User-Agent": SITE_USER_AGENT,
       Accept: accept,
       "Accept-Language": "en-US,en;q=0.8",
+      ...extraHeaders,
     },
     redirect: "follow",
     signal: requestSignal(ctx),
@@ -153,6 +168,30 @@ async function fetchText(url: string, ctx: SearchContext, accept = "text/html,ap
 async function fetchJson(url: string, ctx: SearchContext): Promise<unknown> {
   const { text } = await fetchText(url, ctx, "application/json,text/plain;q=0.8,*/*;q=0.5");
   return JSON.parse(text) as unknown;
+}
+
+/** Read a redirect's Location without following a magnet: URI. */
+async function fetchLocation(url: string, ctx: SearchContext, extraHeaders: Record<string, string> = {}): Promise<string | null> {
+  const response = await ctx.fetchImpl(url, {
+    headers: {
+      "User-Agent": SITE_USER_AGENT,
+      Accept: "*/*",
+      ...extraHeaders,
+    },
+    redirect: "manual",
+    signal: requestSignal(ctx),
+  });
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location");
+    return location ? decodeEntities(location) : null;
+  }
+  if (response.ok) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > 64 * 1024) return null;
+    const text = new TextDecoder("utf-8").decode(buffer);
+    return /magnet:\?[^"'<>\\\s]+/i.exec(text)?.[0] ?? null;
+  }
+  return null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -463,6 +502,280 @@ function searchRutor(query: TorrentSearchQuery, ctx: SearchContext): Promise<Tor
         ...(pageUrl ? { pageUrl } : {}),
       });
       if (hit) hits.push(hit);
+      if (hits.length >= PER_SITE_LIMIT) break;
+    }
+    return hits;
+  })();
+}
+
+function titleWithEpisode(query: TorrentSearchQuery): string {
+  const title = cleanText(query.title, 120);
+  if (query.type === "series" && query.episode !== undefined) return `${title} ${query.episode}`;
+  return title;
+}
+
+function searchBitsearch(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const url = `https://bitsearch.eu/api/v1/search?q=${encodeURIComponent(queryText(query))}&limit=${PER_SITE_LIMIT + 2}`;
+    const raw = await fetchJson(url, ctx);
+    const rows = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
+    const site = TORRENT_SITES.find((s) => s.id === "bitsearch")!;
+    const hits: TorrentHit[] = [];
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row.title !== "string" || typeof row.infohash !== "string") continue;
+      const hit = makeHit(site, {
+        title: row.title,
+        infoHash: row.infohash,
+        size: Number(row.size) || undefined,
+        seeders: Number(row.seeders) || undefined,
+        ...(typeof row.id === "string" ? { pageUrl: `https://bitsearch.eu/torrent/${encodeURIComponent(row.id)}` } : {}),
+      });
+      if (hit) hits.push(hit);
+      if (hits.length >= PER_SITE_LIMIT) break;
+    }
+    return hits;
+  })();
+}
+
+function searchTorrentsCsv(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const url = `https://torrents-csv.com/service/search?q=${encodeURIComponent(queryText(query))}&size=${PER_SITE_LIMIT + 2}`;
+    const raw = await fetchJson(url, ctx);
+    const rows = isRecord(raw) && Array.isArray(raw.torrents) ? raw.torrents : [];
+    const site = TORRENT_SITES.find((s) => s.id === "torrentscsv")!;
+    const hits: TorrentHit[] = [];
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row.name !== "string" || typeof row.infohash !== "string") continue;
+      const hit = makeHit(site, {
+        title: row.name,
+        infoHash: row.infohash,
+        size: Number(row.size_bytes) || undefined,
+        seeders: Number(row.seeders) || undefined,
+      });
+      if (hit) hits.push(hit);
+      if (hits.length >= PER_SITE_LIMIT) break;
+    }
+    return hits;
+  })();
+}
+
+function searchLimeTorrents(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const site = TORRENT_SITES.find((s) => s.id === "limetorrents")!;
+    const bases = ["https://www.limetorrents.fun", "https://www.limetorrents.info", "https://limetorrents.lol"];
+    for (const base of bases) {
+      try {
+        const { text, url } = await fetchText(`${base}/search/all/${encodeURIComponent(queryText(query))}/`, ctx);
+        const root = parse(text);
+        let rows: HTMLElement[] = [];
+        try {
+          rows = root.querySelectorAll("table.table2 tr").slice(0, 40);
+        } catch {
+          rows = [];
+        }
+        const hits: TorrentHit[] = [];
+        for (const row of rows) {
+          const anchors = row.querySelectorAll("a[href]");
+          const hashAnchor = anchors.find((a) => /itorrents\.(?:net|org|com)\/torrent\/[a-fA-F0-9]{40}\.torrent/i.test(a.getAttribute("href") ?? ""));
+          if (!hashAnchor) continue;
+          const hashMatch = /itorrents\.(?:net|org|com)\/torrent\/([a-fA-F0-9]{40})\.torrent/i.exec(hashAnchor.getAttribute("href") ?? "");
+          if (!hashMatch) continue;
+          const titleAnchor = anchors.find((a) => /-torrent-\d+\.html/i.test(a.getAttribute("href") ?? "") && cleanText(a.text ?? "", 180));
+          const title = cleanText(titleAnchor?.text ?? "", 180);
+          if (!title) continue;
+          const cells = row.querySelectorAll("td");
+          const size = parseSizeBytes(cells[2]?.text);
+          const seeders = firstNumber(cells[3]?.text);
+          const pageUrl = resolveHttpUrl(titleAnchor?.getAttribute("href"), url);
+          const hit = makeHit(site, {
+            title,
+            infoHash: hashMatch[1]!,
+            size,
+            seeders,
+            ...(pageUrl ? { pageUrl } : {}),
+          });
+          if (hit) hits.push(hit);
+          if (hits.length >= PER_SITE_LIMIT) break;
+        }
+        if (hits.length > 0) return hits;
+      } catch {
+        // Try the next LimeTorrents domain.
+      }
+    }
+    return [];
+  })();
+}
+
+function searchTheRarbg(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const site = TORRENT_SITES.find((s) => s.id === "therarbg")!;
+    const headers = { Cookie: "tgok=1" };
+    const searchUrl = `https://therarbg.to/get-posts/keywords:${encodeURIComponent(queryText(query))}/`;
+    const page = await fetchText(searchUrl, ctx, undefined, headers);
+    const root = parse(page.text);
+    const candidates: Array<{ url: string; title: string }> = [];
+    const seen = new Set<string>();
+    for (const anchor of root.querySelectorAll('a[href^="/post-detail/"]')) {
+      const href = resolveHttpUrl(anchor.getAttribute("href"), page.url);
+      if (!href || seen.has(href)) continue;
+      seen.add(href);
+      const title = cleanText(anchor.getAttribute("title") ?? anchor.text ?? "", 180);
+      if (!title) continue;
+      candidates.push({ url: href, title });
+      if (candidates.length >= DETAIL_FETCH_LIMIT) break;
+    }
+    const hits: TorrentHit[] = [];
+    await Promise.all(
+      candidates.map(async (candidate) => {
+        try {
+          const detail = await fetchText(candidate.url, ctx, undefined, headers);
+          const magnet = magnetFromHtml(detail.text);
+          if (!magnet) return;
+          const descRaw = /<meta\s+name=["']description["']\s+content=["']([^"']*)["']/i.exec(detail.text)?.[1] ?? "";
+          const desc = decodeEntities(descRaw);
+          const stats = /torrent,\s*(.+?)\s+with\s+(\d+)\s+seeders?\s+and\s+(\d+)\s+leechers?/i.exec(desc);
+          const hit = makeHit(site, {
+            title: candidate.title,
+            infoHash: magnet.infoHash,
+            size: parseSizeBytes(stats?.[1]),
+            seeders: stats ? Number(stats[2]) : undefined,
+            pageUrl: candidate.url,
+          });
+          if (hit) hits.push(hit);
+        } catch {
+          // One missing detail page only drops that result.
+        }
+      }),
+    );
+    return hits.slice(0, PER_SITE_LIMIT);
+  })();
+}
+
+function searchBtdig(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const site = TORRENT_SITES.find((s) => s.id === "btdig")!;
+    const url = `https://btdig.com/search?q=${encodeURIComponent(queryText(query))}`;
+    const { text, url: pageUrl } = await fetchText(url, ctx);
+    const root = parse(text);
+    const hits: TorrentHit[] = [];
+    let rows: HTMLElement[] = [];
+    try {
+      rows = root.querySelectorAll(".one_result").slice(0, 20);
+    } catch {
+      rows = [];
+    }
+    for (const row of rows) {
+      const anchor = row.querySelector(".torrent_name a");
+      const href = resolveHttpUrl(anchor?.getAttribute("href"), pageUrl);
+      if (!anchor || !href) continue;
+      let pathHash: string | null = null;
+      try {
+        pathHash = normalizeInfoHash(new URL(href).pathname.split("/").filter(Boolean)[0]);
+      } catch {
+        pathHash = null;
+      }
+      if (!pathHash) continue;
+      const title = cleanText(anchor.text ?? "", 180);
+      if (!title) continue;
+      const size = parseSizeBytes(row.querySelector(".torrent_size")?.text);
+      const hit = makeHit(site, { title, infoHash: pathHash, size, pageUrl: href });
+      if (hit) hits.push(hit);
+      if (hits.length >= PER_SITE_LIMIT) break;
+    }
+    return hits;
+  })();
+}
+
+function searchAniRena(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const site = TORRENT_SITES.find((s) => s.id === "anirena")!;
+    const url = `https://www.anirena.com/?q=${encodeURIComponent(titleWithEpisode(query))}`;
+    const { text, url: pageUrl } = await fetchText(url, ctx);
+    const root = parse(text);
+    let rows: HTMLElement[] = [];
+    try {
+      rows = root.querySelectorAll("table.tl-table tbody tr").slice(0, 60);
+    } catch {
+      rows = [];
+    }
+    const candidates: Array<{ uuid: string; title: string; size?: number; seeders?: number; pageUrl: string }> = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const link = row.querySelector("a[href^='/torrent/']");
+      const href = link?.getAttribute("href") ?? "";
+      const uuid = /\/torrent\/([^/?#]+)/.exec(href)?.[1];
+      if (!link || !uuid || seen.has(uuid)) continue;
+      const category = row.querySelector("td.col-cat")?.getAttribute("title") ?? "";
+      if (category && !/anime|video|movie|tv|live/i.test(category)) continue;
+      const title = cleanText(link.text ?? "", 180);
+      if (!title) continue;
+      const itemUrl = resolveHttpUrl(href, pageUrl);
+      if (!itemUrl) continue;
+      seen.add(uuid);
+      candidates.push({
+        uuid,
+        title,
+        size: parseSizeBytes(row.querySelector(".tl-meta-size")?.text),
+        seeders: firstNumber(row.querySelector(".tl-se")?.text),
+        pageUrl: itemUrl,
+      });
+      if (candidates.length >= DETAIL_FETCH_LIMIT) break;
+    }
+    const hits: TorrentHit[] = [];
+    await Promise.all(
+      candidates.map(async (candidate) => {
+        try {
+          const location = await fetchLocation(`https://www.anirena.com/torrents/${encodeURIComponent(candidate.uuid)}/magnet`, ctx);
+          if (!location) return;
+          const magnet = parseMagnetUri(location.startsWith("magnet:") ? location : new URL(location, pageUrl).href);
+          if (!magnet) return;
+          const hit = makeHit(site, {
+            title: candidate.title,
+            infoHash: magnet.infoHash,
+            size: candidate.size,
+            seeders: candidate.seeders,
+            pageUrl: candidate.pageUrl,
+          });
+          if (hit) hits.push(hit);
+        } catch {
+          // One failed magnet lookup only drops that result.
+        }
+      }),
+    );
+    return hits.slice(0, PER_SITE_LIMIT);
+  })();
+}
+
+function searchSubsPlease(query: TorrentSearchQuery, ctx: SearchContext): Promise<TorrentHit[]> {
+  return (async () => {
+    const site = TORRENT_SITES.find((s) => s.id === "subsplease")!;
+    const url = `https://subsplease.org/api/?f=search&tz=Europe/Stockholm&s=${encodeURIComponent(titleWithEpisode(query))}`;
+    const raw = await fetchJson(url, ctx);
+    if (!isRecord(raw)) return [];
+    const hits: TorrentHit[] = [];
+    for (const [key, value] of Object.entries(raw)) {
+      if (!isRecord(value) || !Array.isArray(value.downloads)) continue;
+      if (query.type === "series" && query.episode !== undefined && value.episode !== undefined && Number(value.episode) !== query.episode) continue;
+      const show = typeof value.show === "string" && value.show ? value.show : key;
+      const episode = value.episode !== undefined ? String(value.episode) : "";
+      const baseTitle = cleanText(episode ? `${show} - ${episode}` : key, 160);
+      const pageUrl = typeof value.page === "string" && value.page ? `https://subsplease.org/shows/${encodeURIComponent(value.page)}/` : undefined;
+      for (const download of value.downloads) {
+        if (!isRecord(download) || typeof download.magnet !== "string") continue;
+        const magnet = parseMagnetUri(download.magnet);
+        if (!magnet) continue;
+        const res = cleanText(download.res, 10);
+        const title = res ? `${baseTitle} [${res}p]` : baseTitle;
+        const size = /[?&]xl=(\d+)/i.exec(download.magnet)?.[1];
+        const hit = makeHit(site, {
+          title,
+          infoHash: magnet.infoHash,
+          size: size ? Number(size) : undefined,
+          ...(pageUrl ? { pageUrl } : {}),
+        });
+        if (hit) hits.push(hit);
+        if (hits.length >= PER_SITE_LIMIT) break;
+      }
       if (hits.length >= PER_SITE_LIMIT) break;
     }
     return hits;
@@ -798,6 +1111,13 @@ async function searchSite(site: TorrentSiteInfo, query: TorrentSearchQuery, ctx:
   if (site.id === "tokyotosho") return searchTokyoTosho(query, ctx);
   if (site.id === "rutor") return searchRutor(query, ctx);
   if (site.id === "animetosho") return searchHtmlSpec(site, ANIMETOSHO_SPEC, query, ctx);
+  if (site.id === "bitsearch") return searchBitsearch(query, ctx);
+  if (site.id === "torrentscsv") return searchTorrentsCsv(query, ctx);
+  if (site.id === "limetorrents") return searchLimeTorrents(query, ctx);
+  if (site.id === "therarbg") return searchTheRarbg(query, ctx);
+  if (site.id === "btdig") return searchBtdig(query, ctx);
+  if (site.id === "anirena") return searchAniRena(query, ctx);
+  if (site.id === "subsplease") return searchSubsPlease(query, ctx);
   const spec = HTML_SPECS[site.id];
   if (!spec) return [];
   return searchHtmlSpec(site, spec, query, ctx);

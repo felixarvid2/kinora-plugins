@@ -130,8 +130,9 @@ export interface TorrentFileInfo {
   length: number;
 }
 
-export function manifest(customSources: CustomSource[] = []): Manifest {
+export function manifest(customSources: CustomSource[] = [], options: { subtitles?: boolean } = {}): Manifest {
   const prefixes = customSources.length > 0 ? ["ia:", "cs:"] : ["ia:"];
+  const subtitlesEnabled = options.subtitles !== false;
   const catalogs: Manifest["catalogs"] = [
     { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: [{ name: "search", isRequired: false }] },
     { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: [{ name: "search", isRequired: false }] },
@@ -151,11 +152,12 @@ export function manifest(customSources: CustomSource[] = []): Manifest {
     version: ADDON_VERSION,
     name: "Open Streams",
     description:
-      "Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback.",
+      "Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes, other public indexers and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback, and subtitles come from OpenSubtitles through Stremio's subtitle resource.",
     resources: [
       "catalog",
       { name: "meta", types: ["movie", "series"], idPrefixes: prefixes },
       { name: "stream", types: ["movie", "series"], idPrefixes: prefixes },
+      ...(subtitlesEnabled ? [{ name: "subtitles", types: ["movie", "series"], idPrefixes: prefixes }] : []),
     ],
     types: ["movie", "series"],
     catalogs,

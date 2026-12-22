@@ -46,10 +46,51 @@ describe("magnet helpers", () => {
   });
 });
 
-describe("Torrentio site registry", () => {
-  it("lists the providers Torrentio 0.0.15 scrapes", () => {
-    assert.equal(TORRENT_SITES.length, 28);
+describe("torrent site registry", () => {
+  it("lists the providers Torrentio 0.0.15 scrapes and the additional sites", () => {
+    assert.equal(TORRENT_SITES.length, 35);
     const ids = TORRENT_SITES.map((s) => s.id);
+    assert.deepEqual(TORRENT_SITES.slice(0, 28).map((s) => s.id), [
+      "yts",
+      "eztv",
+      "rarbg",
+      "1337x",
+      "ext",
+      "thepiratebay",
+      "kickasstorrents",
+      "torrentgalaxy",
+      "uindex",
+      "knaben",
+      "magnetdl",
+      "horriblesubs",
+      "nyaasi",
+      "animetosho",
+      "tokyotosho",
+      "anidex",
+      "nekobt",
+      "rutor",
+      "rutracker",
+      "comando",
+      "bludv",
+      "micoleaodublado",
+      "torrent9",
+      "ilcorsaronero",
+      "mejortorrent",
+      "wolfmax4k",
+      "cinecalidad",
+      "besttorrents",
+    ]);
+    for (const id of [
+      "bitsearch",
+      "torrentscsv",
+      "limetorrents",
+      "therarbg",
+      "btdig",
+      "anirena",
+      "subsplease",
+    ]) {
+      assert.ok(ids.includes(id), `missing extra site ${id}`);
+    }
     for (const id of [
       "yts",
       "eztv",
@@ -89,6 +130,8 @@ describe("Torrentio site registry", () => {
       "tokyotosho",
       "anidex",
       "nekobt",
+      "anirena",
+      "subsplease",
     ]);
   });
 });
@@ -238,6 +281,123 @@ describe("TorrentIndexers", () => {
     assert.equal(streams[0]!["x-kinora"].kind, "torrent");
     assert.equal(streams[0]!["x-kinora"].sourceName, hits[0]!.siteName);
     assert.match(streams[0]!.title, /S01E01/);
+  });
+
+  it("queries the extra JSON indexers and SubsPlease", async () => {
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("https://bitsearch.eu/api/v1/search")) {
+        return jsonResponse({
+          success: true,
+          results: [{ id: "abc", infohash: HASH_A.toUpperCase(), title: "Big Buck Bunny 2008 1080p", size: 1234, seeders: 7 }],
+        });
+      }
+      if (url.startsWith("https://torrents-csv.com/service/search")) {
+        return jsonResponse({
+          torrents: [{ infohash: HASH_B, name: "Big Buck Bunny (2008)", size_bytes: 4321, seeders: 11 }],
+        });
+      }
+      if (url.startsWith("https://subsplease.org/api/")) {
+        assert.match(url, /s=Big%20Buck%20Bunny%201$/);
+        return jsonResponse({
+          "Big Buck Bunny - 1": {
+            show: "Big Buck Bunny",
+            episode: "1",
+            page: "big-buck-bunny",
+            downloads: [
+              { res: "1080", magnet: `magnet:?xt=urn:btih:${HASH_C}&xl=123456` },
+              { res: "720", magnet: `magnet:?xt=urn:btih:${HASH_D}&xl=654321` },
+            ],
+          },
+        });
+      }
+      return new Response("missing", { status: 404 });
+    }) as typeof fetch;
+
+    const indexers = new TorrentIndexers({
+      fetch: fakeFetch,
+      sites: ["bitsearch", "torrentscsv", "subsplease"],
+      cacheTtlMs: 0,
+    });
+    const hits = await indexers.search({ title: "Big Buck Bunny", type: "series", season: 1, episode: 1 });
+    assert.equal(hits.length, 4);
+    const bitsearch = hits.find((h) => h.siteId === "bitsearch")!;
+    assert.equal(bitsearch.infoHash, HASH_A);
+    assert.equal(bitsearch.size, 1234);
+    assert.equal(bitsearch.pageUrl, "https://bitsearch.eu/torrent/abc");
+    const csv = hits.find((h) => h.siteId === "torrentscsv")!;
+    assert.equal(csv.infoHash, HASH_B);
+    assert.equal(csv.size, 4321);
+    const subs = hits.filter((h) => h.siteId === "subsplease");
+    assert.equal(subs.length, 2);
+    assert.ok(subs.every((h) => h.anime && h.size && h.title.includes("[1080p]") || h.title.includes("[720p]")));
+  });
+
+  it("parses the extra HTML indexers and follows magnet redirects", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      calls.push({ url, init });
+      if (url.startsWith("https://www.limetorrents.fun/search/all/")) {
+        return textResponse(`<table class="table2"><tr><th>Name</th></tr>
+          <tr>
+            <td><div class="tt-name">
+              <a href="http://itorrents.net/torrent/${HASH_A}.torrent" class="csprite_dl14"></a>
+              <a href="/The-Matrix-1999-torrent-42.html">The Matrix 1999 1080p</a>
+            </div></td>
+            <td>in Movies</td><td>1.5 GB</td><td>42</td><td>3</td>
+          </tr></table>`);
+      }
+      if (url.startsWith("https://btdig.com/search?q=")) {
+        return textResponse(`<div class="one_result">
+          <div class="torrent_name"><a href="https://btdig.com/${HASH_B}/the-matrix">The Matrix 1999</a></div>
+          <span class="torrent_files">2</span><span class="torrent_size">700 MB</span>
+        </div>`);
+      }
+      if (url.startsWith("https://therarbg.to/get-posts/keywords:")) {
+        return textResponse(`<a href="/post-detail/abc/the-matrix/" title="The Matrix 1999 1080p">The Matrix 1999 1080p</a>`);
+      }
+      if (url === "https://therarbg.to/post-detail/abc/the-matrix/") {
+        return textResponse(`<meta name="description" content="Download The Matrix torrent, 2.5 GB with 48 seeders and 3 leechers.">
+          <a href="magnet:?xt=urn:btih:${HASH_C}&dn=The+Matrix">Magnet</a>`);
+      }
+      if (url.startsWith("https://www.anirena.com/?q=")) {
+        return textResponse(`<table class="tl-table"><tbody>
+          <tr>
+            <td class="col-cat" title="Anime"></td>
+            <td><a href="/torrent/uuid-matrix">The Matrix 1999 1080p</a>
+              <span class="tl-meta-size">1.0 GB</span><span class="tl-se">12</span>
+            </td>
+          </tr></tbody></table>`);
+      }
+      if (url === "https://www.anirena.com/torrents/uuid-matrix/magnet") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: `magnet:?xt=urn:btih:${HASH_D}&dn=The+Matrix` },
+        });
+      }
+      return new Response("missing", { status: 404 });
+    }) as typeof fetch;
+
+    const indexers = new TorrentIndexers({
+      fetch: fakeFetch,
+      sites: ["limetorrents", "btdig", "therarbg", "anirena"],
+      cacheTtlMs: 0,
+    });
+    const hits = await indexers.search({ title: "The Matrix", year: 1999, type: "movie" });
+    assert.equal(hits.length, 4);
+    assert.deepEqual(hits.map((h) => h.siteId).sort(), ["anirena", "btdig", "limetorrents", "therarbg"]);
+    const lime = hits.find((h) => h.siteId === "limetorrents")!;
+    assert.equal(lime.size, Math.round(1.5 * 1024 ** 3));
+    assert.equal(lime.seeders, 42);
+    const rarbg = hits.find((h) => h.siteId === "therarbg")!;
+    assert.equal(rarbg.size, Math.round(2.5 * 1024 ** 3));
+    assert.equal(rarbg.seeders, 48);
+    assert.equal(hits.find((h) => h.siteId === "btdig")!.infoHash, HASH_B);
+    assert.equal(hits.find((h) => h.siteId === "anirena")!.infoHash, HASH_D);
+    const rarbgCalls = calls.filter((c) => c.url.startsWith("https://therarbg.to/"));
+    assert.ok(rarbgCalls.every((c) => (c.init?.headers as Record<string, string>)?.Cookie === "tgok=1"));
+    assert.ok(calls.some((c) => c.url === "https://www.anirena.com/torrents/uuid-matrix/magnet" && c.init?.redirect === "manual"));
   });
 
   it("isolates a failing site and returns nothing when disabled", async () => {
