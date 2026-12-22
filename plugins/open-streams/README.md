@@ -1,6 +1,6 @@
 # Open Streams
 
-A Stremio-protocol add-on for public-domain and openly licensed films and series from the Internet Archive, plus live searches of the torrent sites Torrentio scrapes. It finds the Archive's own BitTorrents, streams the chosen video file through a local range server backed by WebTorrent, and keeps a direct HTTPS link as a fallback.
+A Stremio-protocol add-on for public-domain and openly licensed films and series from the Internet Archive, plus live searches of the torrent sites Torrentio scrapes and other public indexers. It finds the Archive's own BitTorrents, streams the chosen video file through a local range server backed by WebTorrent, keeps a direct HTTPS link as a fallback, and serves subtitles from OpenSubtitles through Stremio's standard `subtitles` resource.
 
 The Internet Archive catalogs are limited to open content. The optional torrent indexers use the same providers and streaming mechanics as a Torrentio-style add-on, without Torrentio's central database or debrid services; see [Torrent indexers](#torrent-indexers).
 
@@ -35,6 +35,7 @@ The add-on listens on `http://127.0.0.1:8787`:
 | `--public-url` | `KINORA_ADDON_PUBLIC_URL` | derived from host and port | Base URL that stream links handed to the player should use. Set this when the add-on is reached through a different address. |
 | `--sources` | `KINORA_ADDON_SOURCES` | `~/.config/kinora-open-streams/sources.json` | Where user-added pages to scrape are stored. |
 | `--sites` | `KINORA_ADDON_SITES` | all Torrentio providers | Comma-separated provider ids to query, or `off` to disable the torrent indexers. |
+| `--subtitles` | `KINORA_ADDON_SUBTITLES` | `on` | Set to `off` to disable the OpenSubtitles subtitle resource. |
 
 ## Catalogs
 
@@ -62,19 +63,32 @@ Most public-domain films on the Archive are SD. HD and 4K sources exist mostly a
 
 ## Torrent indexers
 
-Every stream request for an Archive film, an Archive series episode or a page you added also searches the torrent providers Torrentio 0.0.15 scrapes:
+Every stream request for an Archive film, an Archive series episode or a page you added also searches the 35 built-in torrent providers: the 28 from Torrentio 0.0.15 plus seven additional public indexers.
 
-- **General** — YTS, EZTV, RARBG, 1337x, EXT, ThePirateBay, KickassTorrents, TorrentGalaxy, UIndex, Knaben, MagnetDL
-- **Anime** — HorribleSubs, NyaaSi, AnimeTosho, TokyoTosho, AniDex, nekoBT
-- **Regional** — Rutor, Rutracker (Russian), Comando, BluDV, MicoLeaoDublado (Portuguese), Torrent9 (French), ilCorSaRoNeRo (Italian), MejorTorrent, Wolfmax4k, Cinecalidad (Spanish), BestTorrents (Polish)
+- **General (Torrentio)** — YTS, EZTV, RARBG, 1337x, EXT, ThePirateBay, KickassTorrents, TorrentGalaxy, UIndex, Knaben, MagnetDL
+- **Anime (Torrentio)** — HorribleSubs, NyaaSi, AnimeTosho, TokyoTosho, AniDex, nekoBT
+- **Regional (Torrentio)** — Rutor, Rutracker (Russian), Comando, BluDV, MicoLeaoDublado (Portuguese), Torrent9 (French), ilCorSaRoNeRo (Italian), MejorTorrent, Wolfmax4k, Cinecalidad (Spanish), BestTorrents (Polish)
+- **Additional general** — Bitsearch (the former SolidTorrents), Torrents-CSV, LimeTorrents, TheRARBG, BTDigg (DHT search)
+- **Additional anime** — AniRena, SubsPlease
 
-The providers and their order come from Torrentio's provider table; the live scrapers live in [`src/torrentSites.ts`](src/torrentSites.ts). The add-on searches them directly (JSON APIs for YTS, ThePirateBay and Knaben, RSS for NyaaSi and TokyoTosho, and HTML search/detail pages for the rest) instead of keeping an index. Matching titles are filtered by the film's title and year, or by `SxxEyy` for an episode, then deduplicated by info hash and sorted by seeders and quality. Up to 15 indexer streams are added after the Archive torrents and before the HTTPS fallback.
+The first 28 and their order come from Torrentio's provider table; the rest are public sites that work with direct scraping and add coverage where the Torrentio list has closed or blocked sites. The live scrapers live in [`src/torrentSites.ts`](src/torrentSites.ts). The add-on searches them directly (JSON APIs for YTS, ThePirateBay, Knaben, Bitsearch, Torrents-CSV and SubsPlease, RSS for NyaaSi and TokyoTosho, HTML search/detail pages for the rest, and AniRena's magnet redirect) instead of keeping an index. Matching titles are filtered by the film's title and year, or by `SxxEyy` for an episode, then deduplicated by info hash and sorted by seeders and quality. Up to 15 indexer streams are added after the Archive torrents and before the HTTPS fallback.
 
-Some of these sites block automated requests with Cloudflare, change domains or are closed (RARBG closed in 2023, HorribleSubs in 2021); each site runs on its own and a failure only loses that site's results. Individual requests time out after 4.5 s, the whole lookup after 7 s, and answers are cached for five minutes. The `--sites` option takes a comma-separated list of ids (for example `--sites yts,thepiratebay,1337x`) or `off`; `/sites` shows which providers are enabled.
+Some of these sites block automated requests with Cloudflare, change domains or are closed (RARBG closed in 2023, HorribleSubs in 2021); each site runs on its own and a failure only loses that site's results. Individual requests time out after 4.5 s, the whole lookup after 7 s, and answers are cached for five minutes. The `--sites` option takes a comma-separated list of ids (for example `--sites yts,thepiratebay,1337x,bitsearch,subsplease`) or `off`; `/sites` shows which providers are enabled.
 
 Indexer results are magnet links. The add-on opens each magnet with WebTorrent when the player asks for a range, picks the requested episode from a multi-file torrent when it can, and serves the file through the same local range endpoint as Archive torrents. Pieces from indexer magnets are cached the same way under `--cache/magnet-<hash>`, and the same 20-minute idle stop applies.
 
 The sites are third-party services with their own content and rules. Only use them where you have the right to access the material, and follow the laws in your country.
+
+## Subtitles
+
+The add-on declares Stremio's `subtitles` resource for its `ia:` and `cs:` ids, the same mechanism Stremio uses with the OpenSubtitles v3 add-on alongside Torrentio. For a request such as `/subtitles/movie/ia:<identifier>.json` or `/subtitles/series/ia:<identifier>:<season>:<episode>.json`, it:
+
+1. Reads the film or episode metadata (Archive metadata, a curated series, or a saved custom page) to get its title and year.
+2. Uses an IMDb id already in the Archive metadata if there is one, otherwise looks the title and year up in Stremio's Cinemeta catalog.
+3. Queries the official `https://opensubtitles-v3.strem.io` subtitle endpoint for that IMDb id (and season/episode for a series), forwarding Stremio's `videoHash`, `videoSize` and `filename` extras when present.
+4. Returns Stremio subtitle objects with `id`, `url`, `lang` and a `label` that includes the language and release name. Subtitle URLs are the `subs*.strem.io` downloads from OpenSubtitles; entries are deduplicated and capped at 200.
+
+The lookup uses no account or API key. Title lookups are cached for 30 minutes and subtitle answers for 10 minutes; a failed lookup returns an empty subtitle list instead of breaking playback. Turn it off with `--subtitles off`. Subtitles are provided by OpenSubtitles and their uploaders; check that their licences and terms suit your use.
 
 ## Pages you add
 
@@ -118,12 +132,13 @@ The add-on can scrape pages the user chooses on top of the Internet Archive cata
 | `GET /catalog/:type/:id.json` | Catalog previews (`meta` preview objects). |
 | `GET /catalog/:type/:id/search=...&skip=...json` | Same, filtered and paged. Query-string parameters work too. |
 | `GET /meta/:type/:id.json` | Film metadata, or series metadata with a `videos` episode list. |
+| `GET /subtitles/:type/:id.json` | Stremio subtitle objects (`id`, `url`, `lang`, `label`) for an Archive or custom-page item or series episode. Accepts the optional Stremio path extras `videoHash=...&videoSize=...&filename=...`. |
 | `GET /stream/movie/ia:<identifier>.json` | Up to three Archive torrent streams, up to 15 torrent indexer streams, then up to two direct HTTPS streams. |
 | `GET /stream/series/ia:<identifier>:<season>:<episode>.json` | The same for one episode's file, with indexer results searched by show title and `SxxEyy`. |
 | `GET /torrent/:identifier/:fileIndex` | The torrent file as an HTTP range stream (`206 Partial Content`). This is what the player opens. |
 | `GET /torrent/magnet/:infoHash?dn=...&s=...&e=...` | A magnet torrent from an indexer as the same HTTP range stream. `dn` is the display name and `s`/`e` pick an episode in a multi-file torrent. |
 | `GET /sites` | The enabled Torrentio-style indexers. |
-| `GET /health` | Liveness, the number of active torrents, the number of custom pages and the number of enabled indexers. |
+| `GET /health` | Liveness, the number of active torrents, the number of custom pages, the number of enabled indexers and whether subtitles are enabled. |
 | `GET /sources` | The saved page recipes. |
 | `POST /sources` | Add a page recipe (`{ name, url, itemSelector, ... }`); answers `201 { source }`. |
 | `GET /sources/:id` | One saved recipe. |
@@ -149,21 +164,22 @@ For a torrent indexer stream, `/stream/...` queries the enabled sites without st
 ## Tests
 
 ```sh
-npm test          # 62 unit, scraper-fixture and HTTP tests, no network needed
+npm test          # 71 unit, scraper-fixture, subtitle-fixture and HTTP tests, no network needed
 npm run typecheck
 npm run smoke     # live: catalogs, search, 4K source, series episodes, real BitTorrent range reads
 ```
 
-The smoke test needs network access and takes roughly 15–30 seconds. It reads a few kilobytes from a popular film, a 4K film and a series episode. The `npm test` fixture tests replace the torrent sites with fake JSON, RSS and HTML pages, so they do not depend on any site being up.
+The smoke test needs network access and takes roughly 15–30 seconds. It reads a few kilobytes from a popular film, a 4K film and a series episode. The `npm test` fixture tests replace the torrent sites, Cinemeta and OpenSubtitles with fake JSON, RSS and HTML pages, so they do not depend on any external service being up.
 
 ## Limits and notes
 
 - The Archive's licence metadata is uploader-supplied. The collection and curation filters cut down on abuse, but they cannot prove that an upload is lawful in every country.
 - The verified newest-films and series lists are deliberately short. They are easy to extend in `src/curated.ts` after checking an item's licence and files.
 - Custom pages are scraped as the user configures them. The add-on does not check their licences or terms; that is the user's responsibility.
-- The torrent indexers are live scrapers of third-party sites. Sites can block requests, change markup or host tracker domains that disappear; that is why each site fails independently and results are cached briefly. The list mirrors Torrentio's provider table, not a guarantee that every site is reachable or legal where you live.
+- The torrent indexers are live scrapers of third-party sites. Sites can block requests, change markup or host tracker domains that disappear; that is why each site fails independently and results are cached briefly. The list mirrors Torrentio's provider table plus additional public indexers, not a guarantee that every site is reachable or legal where you live.
 - Player-facing stream URLs always stay on the add-on (`/torrent/...`). Magnet links are opened by the add-on's WebTorrent client, not handed to the player.
 - The add-on does not upload to other peers beyond what WebTorrent normally does while a torrent is active.
+- Subtitles come from OpenSubtitles through the official Stremio add-on endpoint, with title resolution through Stremio's Cinemeta catalog. Both are third-party services; if either is unreachable or has no matching entry, the subtitle list is simply empty.
 - There is no account, debrid service, telemetry or remote configuration.
 
 ## Licence

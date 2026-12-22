@@ -4,7 +4,7 @@ Plugins and add-ons for [Kinora](https://github.com/felixarvid2/Kinora), a local
 
 | Plugin | Kind | What it does |
 | --- | --- | --- |
-| [Open Streams](plugins/open-streams) | Stremio-protocol stream add-on | Browses public-domain and openly licensed films and series from the Internet Archive, streams them over BitTorrent or HTTPS, searches the same torrent indexers Torrentio scrapes, and lets the user add pages of their own to scrape. |
+| [Open Streams](plugins/open-streams) | Stremio-protocol stream add-on | Browses public-domain and openly licensed films and series from the Internet Archive, streams them over BitTorrent or HTTPS, searches the torrent indexers Torrentio scrapes and other public sites, finds subtitles through OpenSubtitles, and lets the user add pages of their own to scrape. |
 
 ## Open Streams
 
@@ -37,9 +37,11 @@ Every source carries a quality label (`4K`, `1080p`, `720p`, `480p`, and so on).
 
 The Internet Archive catalogs only include items that carry a public-domain or Creative Commons licence **and** either live in one of the Archive's open film collections, or are on the small hand-checked list in [`plugins/open-streams/src/curated.ts`](plugins/open-streams/src/curated.ts).
 
-On top of that, a stream lookup also searches the torrent sites Torrentio scrapes: YTS, EZTV, RARBG, 1337x, EXT, ThePirateBay, KickassTorrents, TorrentGalaxy, UIndex, Knaben, MagnetDL, HorribleSubs, NyaaSi, AnimeTosho, TokyoTosho, AniDex, nekoBT, Rutor, Rutracker, Comando, BluDV, MicoLeaoDublado, Torrent9, ilCorSaRoNeRo, MejorTorrent, Wolfmax4k, Cinecalidad and BestTorrents. The sites are queried live by title (and episode); matches come back as magnet streams through the add-on's own WebTorrent client, cached for five minutes and deduplicated by info hash. The list is defined in [`plugins/open-streams/src/torrentSites.ts`](plugins/open-streams/src/torrentSites.ts). Sites change domain, block automated requests or close down (RARBG closed in 2023), so a failing site simply drops out of the results for that lookup. Turn the indexers off with `--sites off` or `KINORA_ADDON_SITES=off`, or limit them to a comma-separated list of provider ids.
+On top of that, a stream lookup also searches the torrent sites Torrentio scrapes — YTS, EZTV, RARBG, 1337x, EXT, ThePirateBay, KickassTorrents, TorrentGalaxy, UIndex, Knaben, MagnetDL, HorribleSubs, NyaaSi, AnimeTosho, TokyoTosho, AniDex, nekoBT, Rutor, Rutracker, Comando, BluDV, MicoLeaoDublado, Torrent9, ilCorSaRoNeRo, MejorTorrent, Wolfmax4k, Cinecalidad and BestTorrents — plus seven more public indexers: Bitsearch (the former SolidTorrents), Torrents-CSV, LimeTorrents, TheRARBG, the DHT search BTDigg, and the anime trackers AniRena and SubsPlease. The 35 sites are queried live by title (and episode); matches come back as magnet streams through the add-on's own WebTorrent client, cached for five minutes and deduplicated by info hash. The list is defined in [`plugins/open-streams/src/torrentSites.ts`](plugins/open-streams/src/torrentSites.ts). Sites change domain, block automated requests or close down (RARBG closed in 2023), so a failing site simply drops out of the results for that lookup. Turn the indexers off with `--sites off` or `KINORA_ADDON_SITES=off`, or limit them to a comma-separated list of provider ids.
 
 There are no debrid or account integrations. The Archive's licence fields are supplied by uploaders and the torrent sites carry material at the user's own risk. Check the rules where you live before you stream something.
+
+Subtitles work the same way Stremio and Torrentio get them: the add-on declares Stremio's `subtitles` resource on its own item ids, resolves the film or episode title to an IMDb id through Stremio's Cinemeta catalog (or uses an IMDb id already present in the metadata), asks the official OpenSubtitles v3 add-on for tracks and returns Stremio subtitle objects with `id`, `url`, `lang` and `label`. Stremio passes `videoHash`, `videoSize` and `filename` extras, which are forwarded so exact releases can match. Disable the lookup with `--subtitles off` or `KINORA_ADDON_SUBTITLES=off`.
 
 ### Pages you add
 
@@ -51,7 +53,7 @@ The recipe belongs to the user, so only pages the user has the right to use shou
 
 ```sh
 cd plugins/open-streams
-npm test          # unit, scraper fixture and HTTP tests, no network needed
+npm test          # unit, scraper/subtitle fixture and HTTP tests, no network needed
 npm run smoke     # live check against archive.org and the BitTorrent swarm
 npm run build     # compile to dist/
 ```
