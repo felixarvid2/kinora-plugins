@@ -25,6 +25,7 @@ import {
   parseYear,
 } from "./archive.js";
 import { curatedSeries } from "./curated.js";
+import type { CustomSource } from "./customSources.js";
 import { type SeriesEpisode } from "./series.js";
 
 export const ADDON_ID = "org.kinora.open-streams";
@@ -85,9 +86,11 @@ export interface MetaDetail {
   externalUrl?: string;
   videos?: SeriesVideo[];
   "x-kinora"?: {
-    licenseUrl: string;
-    collections: string[];
-    archiveUrl: string;
+    licenseUrl?: string;
+    collections?: string[];
+    archiveUrl?: string;
+    sourceName?: string;
+    pageUrl?: string;
   };
 }
 
@@ -106,6 +109,7 @@ export interface StreamObject {
     filename: string;
     size?: number;
     container: string;
+    sourceName?: string;
   };
 }
 
@@ -126,26 +130,36 @@ export interface TorrentFileInfo {
   length: number;
 }
 
-export function manifest(): Manifest {
+export function manifest(customSources: CustomSource[] = []): Manifest {
+  const prefixes = customSources.length > 0 ? ["ia:", "cs:"] : ["ia:"];
+  const catalogs: Manifest["catalogs"] = [
+    { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: [{ name: "search", isRequired: false }] },
+    { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: [{ name: "search", isRequired: false }] },
+    { type: "series", id: CATALOG_SERIES_POPULAR, name: "Popular Series", extra: [{ name: "search", isRequired: false }] },
+    { type: "series", id: CATALOG_SERIES_NEWEST, name: "Newest Series", extra: [{ name: "search", isRequired: false }] },
+  ];
+  for (const source of customSources) {
+    catalogs.push({
+      type: "movie",
+      id: `custom-${source.id}`,
+      name: cleanText(source.name, 64) || source.name,
+      extra: [{ name: "search", isRequired: false }],
+    });
+  }
   return {
     id: ADDON_ID,
     version: ADDON_VERSION,
     name: "Open Streams",
     description:
-      "Public-domain and openly licensed films and series from the Internet Archive. Looks up the Archive's own BitTorrents and streams them peer-to-peer, with a direct HTTPS source as a fallback.",
+      "Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback.",
     resources: [
       "catalog",
-      { name: "meta", types: ["movie", "series"], idPrefixes: ["ia:"] },
-      { name: "stream", types: ["movie", "series"], idPrefixes: ["ia:"] },
+      { name: "meta", types: ["movie", "series"], idPrefixes: prefixes },
+      { name: "stream", types: ["movie", "series"], idPrefixes: prefixes },
     ],
     types: ["movie", "series"],
-    catalogs: [
-      { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: [{ name: "search", isRequired: false }] },
-      { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: [{ name: "search", isRequired: false }] },
-      { type: "series", id: CATALOG_SERIES_POPULAR, name: "Popular Series", extra: [{ name: "search", isRequired: false }] },
-      { type: "series", id: CATALOG_SERIES_NEWEST, name: "Newest Series", extra: [{ name: "search", isRequired: false }] },
-    ],
-    idPrefixes: ["ia:"],
+    catalogs,
+    idPrefixes: prefixes,
   };
 }
 

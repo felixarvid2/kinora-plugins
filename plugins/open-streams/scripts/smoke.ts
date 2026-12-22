@@ -59,7 +59,10 @@ async function rangeCheck(url: string, label: string): Promise<void> {
 }
 
 const cacheDir = mkdtempSync(join(tmpdir(), "kinora-open-streams-smoke-"));
-const addon = createAddon({ host: "127.0.0.1", port: 0, cacheDir });
+// The smoke test covers the Internet Archive catalogs and torrent streaming;
+// the live torrent indexers are checked separately so a blocked or offline
+// indexer site does not make this check slow or flaky.
+const addon = createAddon({ host: "127.0.0.1", port: 0, cacheDir, torrentSites: false });
 let code = 0;
 try {
   await addon.listen();

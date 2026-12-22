@@ -4,7 +4,7 @@ Plugins and add-ons for [Kinora](https://github.com/felixarvid2/Kinora), a local
 
 | Plugin | Kind | What it does |
 | --- | --- | --- |
-| [Open Streams](plugins/open-streams) | Stremio-protocol stream add-on | Browses public-domain and openly licensed films and series from the Internet Archive, and streams them over BitTorrent or HTTPS. |
+| [Open Streams](plugins/open-streams) | Stremio-protocol stream add-on | Browses public-domain and openly licensed films and series from the Internet Archive, streams them over BitTorrent or HTTPS, searches the same torrent indexers Torrentio scrapes, and lets the user add pages of their own to scrape. |
 
 ## Open Streams
 
@@ -35,15 +35,23 @@ Every source carries a quality label (`4K`, `1080p`, `720p`, `480p`, and so on).
 
 ### What it indexes
 
-Only items that carry a public-domain or Creative Commons licence **and** either live in one of the Archive's open film collections, or are on the small hand-checked list in [`plugins/open-streams/src/curated.ts`](plugins/open-streams/src/curated.ts). There are no scrapers for piracy indexers and no debrid or account integrations.
+The Internet Archive catalogs only include items that carry a public-domain or Creative Commons licence **and** either live in one of the Archive's open film collections, or are on the small hand-checked list in [`plugins/open-streams/src/curated.ts`](plugins/open-streams/src/curated.ts).
 
-The Archive's licence fields are supplied by uploaders. They are a filter, not a legal guarantee. Check the rules where you live before you stream something.
+On top of that, a stream lookup also searches the torrent sites Torrentio scrapes: YTS, EZTV, RARBG, 1337x, EXT, ThePirateBay, KickassTorrents, TorrentGalaxy, UIndex, Knaben, MagnetDL, HorribleSubs, NyaaSi, AnimeTosho, TokyoTosho, AniDex, nekoBT, Rutor, Rutracker, Comando, BluDV, MicoLeaoDublado, Torrent9, ilCorSaRoNeRo, MejorTorrent, Wolfmax4k, Cinecalidad and BestTorrents. The sites are queried live by title (and episode); matches come back as magnet streams through the add-on's own WebTorrent client, cached for five minutes and deduplicated by info hash. The list is defined in [`plugins/open-streams/src/torrentSites.ts`](plugins/open-streams/src/torrentSites.ts). Sites change domain, block automated requests or close down (RARBG closed in 2023), so a failing site simply drops out of the results for that lookup. Turn the indexers off with `--sites off` or `KINORA_ADDON_SITES=off`, or limit them to a comma-separated list of provider ids.
+
+There are no debrid or account integrations. The Archive's licence fields are supplied by uploaders and the torrent sites carry material at the user's own risk. Check the rules where you live before you stream something.
+
+### Pages you add
+
+The add-on can also scrape pages the user chooses. A page recipe is a name, a URL and a few CSS selectors (or a regular expression) for titles, posters and video links. Recipes are kept in `~/.config/kinora-open-streams/sources.json` (or the file given with `--sources` / `KINORA_ADDON_SOURCES`), and can be added, edited, tested and deleted from Kinora's **Streams** page. Each recipe becomes its own catalog (`custom-<id>`) in the manifest, and its items use the `cs:` id prefix.
+
+The recipe belongs to the user, so only pages the user has the right to use should be added. The add-on fetches a page at most 2 MiB and only follows item links on the same site as the recipe; the full schema and HTTP API are in [`plugins/open-streams/README.md`](plugins/open-streams/README.md).
 
 ### Development
 
 ```sh
 cd plugins/open-streams
-npm test          # unit and HTTP tests, no network needed
+npm test          # unit, scraper fixture and HTTP tests, no network needed
 npm run smoke     # live check against archive.org and the BitTorrent swarm
 npm run build     # compile to dist/
 ```

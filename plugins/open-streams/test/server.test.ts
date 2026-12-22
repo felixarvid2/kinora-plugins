@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import { ArchiveClient, type ArchiveMetadata } from "../src/archive.js";
@@ -153,6 +156,7 @@ let upstream: Server;
 let upstreamUrl = "";
 let addon: ReturnType<typeof createAddon>;
 let searchQuery = "";
+let testDir = "";
 
 before(async () => {
   upstream = createServer((req, res) => {
@@ -211,12 +215,15 @@ before(async () => {
   const address = upstream.address();
   if (!address || typeof address !== "object") throw new Error("upstream did not bind");
   upstreamUrl = `http://127.0.0.1:${address.port}`;
+  testDir = mkdtempSync(join(tmpdir(), "kinora-open-streams-test-"));
   addon = createAddon({
     host: "127.0.0.1",
     port: 0,
     cacheDir: "/tmp/kinora-open-streams-test-unused",
+    sourcesFile: join(testDir, "sources.json"),
     archive: new ArchiveClient({ baseUrl: upstreamUrl }),
     engine: fakeEngine,
+    torrentSites: false,
   });
   await addon.listen();
 });
@@ -224,6 +231,7 @@ before(async () => {
 after(async () => {
   await addon.close();
   await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  rmSync(testDir, { recursive: true, force: true });
 });
 
 describe("parseRange", () => {
