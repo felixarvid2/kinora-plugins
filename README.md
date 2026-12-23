@@ -24,6 +24,14 @@ npm start
 
 Then open **Streams** in Kinora. The defaults are `127.0.0.1:8787` and a cache folder under your operating system's temporary directory.
 
+### Not a Kinora WebAssembly plugin
+
+Open Streams is a Stremio-protocol add-on (a small Node HTTP server), **not** a Kinora plugin. Do not install `open-streams-0.1.0.zip` through Kinora's **Plugins → Install plugin…** page: that page expects a folder with `kinora-plugin.toml` and a `.wasm` component, so it reports `plugin manifest: cannot read …/kinora-plugin.toml`. Use Kinora's **Streams** page instead (on Android phones and TVs it is under **More → Streams**).
+
+### Android
+
+Run the add-on on a computer on the same network with `npm start -- --host 0.0.0.0`, then enter `http://<computer-ip>:8787` on Kinora's Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an Android emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too. Kinora builds from after the Streams merge include the page; the original 0.1.0 APK predates it.
+
 The add-on has four catalogs:
 
 - **Popular Movies** — the Archive's open film collections, sorted by downloads, with a live search.
