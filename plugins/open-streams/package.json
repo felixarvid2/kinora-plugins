@@ -14,7 +14,8 @@
     "start": "node dist/index.js",
     "test": "tsx --test test/*.test.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:plugin": "./node_modules/.bin/esbuild kinora/entry.ts --bundle --platform=browser --format=iife --global-name=KinoraOpenStreamsPlugin --alias:node:fs=./kinora/shims/fs.ts --alias:node:os=./kinora/shims/os.ts --alias:node:path=./kinora/shims/path.ts --outfile=plugin.js --log-level=warning"
   },
   "dependencies": {
     "node-html-parser": "^9.0.22",

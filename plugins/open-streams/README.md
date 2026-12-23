@@ -1,6 +1,18 @@
 # Open Streams
 
-A Stremio-protocol add-on for public-domain and openly licensed films and series from the Internet Archive, plus live searches of the torrent sites Torrentio scrapes and other public indexers. It finds the Archive's own BitTorrents, streams the chosen video file through a local range server backed by WebTorrent, keeps a direct HTTPS link as a fallback, and serves subtitles from OpenSubtitles through Stremio's standard `subtitles` resource.
+Runs inside Kinora as a stream plugin, and also as a Stremio-protocol add-on for other clients: public-domain and openly licensed films and series from the Internet Archive, plus live searches of the torrent sites Torrentio scrapes and other public indexers. It finds the Archive's own BitTorrents, plays the chosen video file through a range server (Kinora's built-in BitTorrent client in the plugin, WebTorrent in the add-on), keeps a direct HTTPS link as a fallback, and serves subtitles from OpenSubtitles.
+
+## Inside Kinora (no server)
+
+Kinora 0.1.0 and later on Android and desktop can run Open Streams as an installed stream plugin:
+
+1. Download `open-streams-kinora-plugin-0.1.0.zip` from the release and unpack it. The folder holds `kinora-plugin.toml` and `plugin.js`.
+2. In Kinora open **Plugins → Install plugin…**, choose that folder, tick **Send requests to any site** and install.
+3. Open **Streams** (on Android phones and TVs: **More → Streams**). The page detects the plugin, shows "Running inside Kinora · no server needed", and serves catalogs, metadata, streams, custom pages and "Find subtitles…" from the same bundle.
+
+Kinora starts its built-in BitTorrent client for torrent sources and hands mpv a loopback range URL; direct Internet Archive HTTPS streams play directly. The plugin bundle is built from `kinora/entry.ts` with `npm run build:plugin` and reuses the same modules as the add-on. Kinora requires the wildcard network permission (`network = ["*"]`), which the installer shows before anything is allowed.
+
+The rest of this file describes the Node add-on. The catalogs, indexers, subtitle lookup and custom pages are the same in both.
 
 The Internet Archive catalogs are limited to open content. The optional torrent indexers use the same providers and streaming mechanics as a Torrentio-style add-on, without Torrentio's central database or debrid services; see [Torrent indexers](#torrent-indexers).
 
@@ -25,7 +37,7 @@ The add-on listens on `http://127.0.0.1:8787`:
 - Kinora's **Streams** page uses the base URL `http://127.0.0.1:8787`.
 - Health check: `http://127.0.0.1:8787/health`
 
-Open Streams is a Stremio-protocol add-on, not a Kinora WebAssembly plugin. Do not install the release zip through Kinora's **Plugins → Install plugin…** page; that page looks for `kinora-plugin.toml` and reports a plugin manifest error. Use the **Streams** page instead (on Android: **More → Streams**).
+`open-streams-0.1.0.zip` is the Node add-on, not the Kinora plugin. To install inside Kinora use `open-streams-kinora-plugin-0.1.0.zip` (see "Inside Kinora" above). To use the add-on from Kinora, run it and open **Streams**.
 
 To use it from Kinora on Android, start the add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` in Kinora's Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
 

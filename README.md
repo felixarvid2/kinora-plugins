@@ -4,11 +4,14 @@ Plugins and add-ons for [Kinora](https://github.com/felixarvid2/Kinora), a local
 
 | Plugin | Kind | What it does |
 | --- | --- | --- |
-| [Open Streams](plugins/open-streams) | Stremio-protocol stream add-on | Browses public-domain and openly licensed films and series from the Internet Archive, streams them over BitTorrent or HTTPS, searches the torrent indexers Torrentio scrapes and other public sites, finds subtitles through OpenSubtitles, and lets the user add pages of their own to scrape. |
+| [Open Streams](plugins/open-streams) | Kinora stream plugin and Stremio-protocol stream add-on | Browses public-domain and openly licensed films and series from the Internet Archive, streams them over BitTorrent or HTTPS, searches the torrent indexers Torrentio scrapes and other public sites, finds subtitles through OpenSubtitles, and lets the user add pages of their own to scrape. Runs inside Kinora with no separate server, or as a Node add-on for other clients. |
 
 ## Open Streams
 
-Open Streams is a small local HTTP server with a Kinora Streams page in front of it. It follows the Stremio add-on protocol (manifest, catalog, meta and stream resources), so other Stremio-compatible clients can use the manifest URL too:
+Open Streams comes in two forms with the same catalogs, scrapers, subtitles and custom pages:
+
+- **Kinora plugin** — install `open-streams-kinora-plugin-0.1.0.zip` from the release through **Plugins → Install plugin…** (unpack it first; the folder holds `kinora-plugin.toml` and `plugin.js`). Open **Streams** and it runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
+- **Stremio-protocol add-on** — a small local Node HTTP server for other Stremio-compatible clients, and for older Kinora builds that only speak HTTP. It serves the manifest URL:
 
 ```
 http://127.0.0.1:8787/manifest.json
@@ -24,13 +27,14 @@ npm start
 
 Then open **Streams** in Kinora. The defaults are `127.0.0.1:8787` and a cache folder under your operating system's temporary directory.
 
-### Not a Kinora WebAssembly plugin
+### Which zip to install
 
-Open Streams is a Stremio-protocol add-on (a small Node HTTP server), **not** a Kinora plugin. Do not install `open-streams-0.1.0.zip` through Kinora's **Plugins → Install plugin…** page: that page expects a folder with `kinora-plugin.toml` and a `.wasm` component, so it reports `plugin manifest: cannot read …/kinora-plugin.toml`. Use Kinora's **Streams** page instead (on Android phones and TVs it is under **More → Streams**).
+- `open-streams-kinora-plugin-0.1.0.zip` — unpack it and choose the folder in Kinora's **Plugins → Install plugin…**. It contains `kinora-plugin.toml` and `plugin.js`.
+- `open-streams-0.1.0.zip` — the Node Stremio-platform add-on. Do **not** pass this to Plugins → Install plugin…; it has no `kinora-plugin.toml`. Run it with `npm start` and point Kinora's **Streams** page at `http://<computer>:8787`, or use it from another Stremio client.
 
 ### Android
 
-Run the add-on on a computer on the same network with `npm start -- --host 0.0.0.0`, then enter `http://<computer-ip>:8787` on Kinora's Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an Android emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too. Kinora builds from after the Streams merge include the page; the original 0.1.0 APK predates it.
+The Kinora plugin works on Android with no server: open **More → Streams** after installing the plugin folder. Older Kinora builds without stream-plugin support can instead run the Node add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` on the Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
 
 The add-on has four catalogs:
 
@@ -63,7 +67,8 @@ The recipe belongs to the user, so only pages the user has the right to use shou
 cd plugins/open-streams
 npm test          # unit, scraper/subtitle fixture and HTTP tests, no network needed
 npm run smoke     # live check against archive.org and the BitTorrent swarm
-npm run build     # compile to dist/
+npm run build     # compile the Node add-on to dist/
+npm run build:plugin  # bundle the Kinora plugin to plugin.js
 ```
 
 The detailed guide is in [`plugins/open-streams/README.md`](plugins/open-streams/README.md).
