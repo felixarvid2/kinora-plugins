@@ -25,6 +25,10 @@ The add-on listens on `http://127.0.0.1:8787`:
 - Kinora's **Streams** page uses the base URL `http://127.0.0.1:8787`.
 - Health check: `http://127.0.0.1:8787/health`
 
+Open Streams is a Stremio-protocol add-on, not a Kinora WebAssembly plugin. Do not install the release zip through Kinora's **Plugins → Install plugin…** page; that page looks for `kinora-plugin.toml` and reports a plugin manifest error. Use the **Streams** page instead (on Android: **More → Streams**).
+
+To use it from Kinora on Android, start the add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` in Kinora's Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
+
 ### Options
 
 | Option | Environment variable | Default | Meaning |
