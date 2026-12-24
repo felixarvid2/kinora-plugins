@@ -6,7 +6,9 @@ Runs inside Kinora as a stream plugin, and also as a Stremio-protocol add-on for
 
 Kinora versions after 0.2.0 have Open Streams inside, on Android and desktop: open **Streams** (on Android phones and TVs: **More → Streams**) and press **Install**. Nothing has to be downloaded or unpacked.
 
-In Kinora 0.2.0 it is installed from a folder:
+Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it needs an update or the Node add-on.
+
+It can also be installed from a folder:
 
 1. Download `open-streams-kinora-plugin-0.1.0.zip` from the release and unpack it. The folder holds `kinora-plugin.toml` and `plugin.js`.
 2. In Kinora open **Plugins → Install plugin…**, choose that folder, tick **Send requests to any site** and install.
