@@ -8,7 +8,7 @@
 import { curatedIdentifierClause, curatedFilm, curatedSeries, isCuratedIdentifier } from "./curated.js";
 
 export const ARCHIVE_BASE = "https://archive.org";
-export const ADDON_VERSION = "0.1.0";
+export const ADDON_VERSION = "0.2.0";
 export const USER_AGENT = `KinoraOpenStreams/${ADDON_VERSION} (+https://github.com/felixarvid2/Kinora)`;
 
 export const OPEN_COLLECTIONS = ["feature_films", "prelinger", "animationandcartoons"] as const;

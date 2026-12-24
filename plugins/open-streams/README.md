@@ -10,7 +10,7 @@ Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it need
 
 It can also be installed from a folder:
 
-1. Download `open-streams-kinora-plugin-0.1.0.zip` from the release and unpack it. The folder holds `kinora-plugin.toml` and `plugin.js`.
+1. Download `open-streams-kinora-plugin-0.2.0.zip` from the release and unpack it. The folder holds `kinora-plugin.toml` and `plugin.js`.
 2. In Kinora open **Plugins → Install plugin…**, choose that folder, tick **Send requests to any site** and install.
 3. Open **Streams** (on Android phones and TVs: **More → Streams**). The page detects the plugin, shows "Running inside Kinora · no server needed", and serves catalogs, metadata, streams, custom pages and "Find subtitles…" from the same bundle.
 
@@ -41,7 +41,7 @@ The add-on listens on `http://127.0.0.1:8787`:
 - Kinora's **Streams** page uses the base URL `http://127.0.0.1:8787`.
 - Health check: `http://127.0.0.1:8787/health`
 
-`open-streams-0.1.0.zip` is the Node add-on, not the Kinora plugin. To install inside Kinora use `open-streams-kinora-plugin-0.1.0.zip` (see "Inside Kinora" above). To use the add-on from Kinora, run it and open **Streams**.
+`open-streams-0.2.0.zip` is the Node add-on, not the Kinora plugin. To install inside Kinora use `open-streams-kinora-plugin-0.2.0.zip` (see "Inside Kinora" above). To use the add-on from Kinora, run it and open **Streams**.
 
 To use it from Kinora on Android, start the add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` in Kinora's Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
 

@@ -98,7 +98,7 @@ var KinoraOpenStreamsPlugin = (() => {
 
   // src/archive.ts
   var ARCHIVE_BASE = "https://archive.org";
-  var ADDON_VERSION = "0.1.0";
+  var ADDON_VERSION = "0.2.0";
   var USER_AGENT = `KinoraOpenStreams/${ADDON_VERSION} (+https://github.com/felixarvid2/Kinora)`;
   var OPEN_COLLECTIONS = ["feature_films", "prelinger", "animationandcartoons"];
   var OPEN_FORMATS = ["mp4", "m4v", "webm", "mkv", "mov", "ogv", "avi", "mpg", "mpeg", "ts"];

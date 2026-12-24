@@ -10,7 +10,7 @@ Plugins and add-ons for [Kinora](https://github.com/felixarvid2/Kinora), a local
 
 Open Streams comes in two forms with the same catalogs, scrapers, subtitles and custom pages:
 
-- **Kinora plugin** — comes with Kinora versions after 0.2.0: open **Streams** and press **Install**. `open-streams-kinora-plugin-0.1.0.zip` from the release can also be unpacked and installed through **Plugins → Install plugin…**. Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it needs an update or the Node add-on. It runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
+- **Kinora plugin** — comes with Kinora versions after 0.2.0: open **Streams** and press **Install**. `open-streams-kinora-plugin-0.2.0.zip` from the release can also be unpacked and installed through **Plugins → Install plugin…**. Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it needs an update or the Node add-on. It runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
 - **Stremio-protocol add-on** — a small local Node HTTP server for other Stremio-compatible clients, and for older Kinora builds that only speak HTTP. It serves the manifest URL:
 
 ```
@@ -29,8 +29,8 @@ Then open **Streams** in Kinora. The defaults are `127.0.0.1:8787` and a cache f
 
 ### Which zip to install
 
-- `open-streams-kinora-plugin-0.1.0.zip` — unpack it and choose the folder in Kinora's **Plugins → Install plugin…**. It contains `kinora-plugin.toml` and `plugin.js`.
-- `open-streams-0.1.0.zip` — the Node Stremio-platform add-on. Do **not** pass this to Plugins → Install plugin…; it has no `kinora-plugin.toml`. Run it with `npm start` and point Kinora's **Streams** page at `http://<computer>:8787`, or use it from another Stremio client.
+- `open-streams-kinora-plugin-0.2.0.zip` — unpack it and choose the folder in Kinora's **Plugins → Install plugin…**. It contains `kinora-plugin.toml` and `plugin.js`.
+- `open-streams-0.2.0.zip` — the Node Stremio-platform add-on. Do **not** pass this to Plugins → Install plugin…; it has no `kinora-plugin.toml`. Run it with `npm start` and point Kinora's **Streams** page at `http://<computer>:8787`, or use it from another Stremio client.
 
 ### Android
 

@@ -441,6 +441,6 @@ describe("Open Streams add-on HTTP", () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as { ok: boolean; version: string };
     assert.equal(body.ok, true);
-    assert.equal(body.version, "0.1.0");
+    assert.equal(body.version, "0.2.0");
   });
 });

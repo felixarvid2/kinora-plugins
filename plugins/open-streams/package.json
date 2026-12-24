@@ -1,6 +1,6 @@
 {
   "name": "kinora-open-streams-addon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A Stremio-protocol add-on that finds public-domain and openly licensed films on the Internet Archive and streams them over BitTorrent or HTTPS.",
   "license": "GPL-3.0-or-later",
