@@ -24,6 +24,36 @@ var KinoraOpenStreamsPlugin = (() => {
     create: () => create
   });
 
+  // src/cinemeta.ts
+  async function request(fetchImpl, path) {
+    const response = await fetchImpl("https://v3-cinemeta.strem.io/" + path + ".json");
+    if (!response.ok) throw new Error(`Cinemeta HTTP ${response.status}`);
+    return await response.json();
+  }
+  function preview(type, item) {
+    if (!item?.id || !/^tt\d{5,10}$/.test(item.id) || !item.name || item.type !== type) return;
+    const { id, name, poster, background, description, releaseInfo } = item;
+    return { id, name, type, poster: poster ?? "", background, description, releaseInfo, posterShape: "poster" };
+  }
+  async function cinemaCatalog(fetchImpl, type, search, skip, rows) {
+    const query = search.trim();
+    const suffix = query ? "/search=" + encodeURIComponent(query) : "";
+    const { metas } = await request(fetchImpl, `catalog/${type}/top${suffix}`);
+    const titles = (metas ?? []).map((item) => preview(type, item)).filter((item) => item !== void 0);
+    return { metas: titles.slice(skip, skip + rows), cacheMaxAge: 600 };
+  }
+  async function cinemaMeta(fetchImpl, type, id) {
+    if (!/^tt\d{5,10}$/.test(id)) throw new Error("Invalid IMDb ID");
+    const { meta } = await request(fetchImpl, `meta/${type}/${id}`);
+    const item = meta && preview(type, meta);
+    if (!item || item.id !== id) throw new Error("Unknown Cinemeta title");
+    return { meta: {
+      ...item,
+      externalUrl: `https://www.imdb.com/title/${id}/`,
+      videos: type === "series" ? meta?.videos?.filter((v) => /^tt\d+:\d+:\d+$/.test(v.id)) : void 0
+    } };
+  }
+
   // src/curated.ts
   var CURATED_FILMS = [
     { identifier: "youtube-aqz-KE-bpKQ", year: 2014 },
@@ -345,6 +375,8 @@ var KinoraOpenStreamsPlugin = (() => {
     const prefixes = customSources.length > 0 ? ["ia:", "cs:"] : ["ia:"];
     const subtitlesEnabled = options.subtitles !== false;
     const catalogs = [
+      { type: "movie", id: "cinema-movies", name: "Popular Movies \xB7 Cinemeta", extra: [{ name: "search" }, { name: "skip" }] },
+      { type: "series", id: "cinema-series", name: "Popular Series \xB7 Cinemeta", extra: [{ name: "search" }, { name: "skip" }] },
       { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: [{ name: "search", isRequired: false }] },
       { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: [{ name: "search", isRequired: false }] },
       { type: "series", id: CATALOG_SERIES_POPULAR, name: "Popular Series", extra: [{ name: "search", isRequired: false }] },
@@ -362,16 +394,16 @@ var KinoraOpenStreamsPlugin = (() => {
       id: ADDON_ID,
       version: ADDON_VERSION,
       name: "Open Streams",
-      description: "Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes, other public indexers and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback, and subtitles come from OpenSubtitles through Stremio's subtitle resource.",
+      description: "Popular movies and series from Cinemeta. Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes, other public indexers and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback, and subtitles come from OpenSubtitles through Stremio's subtitle resource.",
       resources: [
         "catalog",
-        { name: "meta", types: ["movie", "series"], idPrefixes: prefixes },
+        { name: "meta", types: ["movie", "series"], idPrefixes: [...prefixes, "tt"] },
         { name: "stream", types: ["movie", "series"], idPrefixes: prefixes },
         ...subtitlesEnabled ? [{ name: "subtitles", types: ["movie", "series"], idPrefixes: prefixes }] : []
       ],
       types: ["movie", "series"],
       catalogs,
-      idPrefixes: prefixes
+      idPrefixes: [...prefixes, "tt"]
     };
   }
   function cleanText(value, maxLength) {
@@ -541,13 +573,13 @@ var KinoraOpenStreamsPlugin = (() => {
       CURATED_FILMS.map(async (film) => {
         const meta = await archive.metadata(film.identifier);
         if (!isCuratedFilmItem(film.identifier, meta)) return null;
-        const preview = previewFromMetadata(film.identifier, meta, { year: film.year });
-        const year = archiveYear(meta) || film.year || parseYear(preview.releaseInfo) || 0;
+        const preview2 = previewFromMetadata(film.identifier, meta, { year: film.year });
+        const year = archiveYear(meta) || film.year || parseYear(preview2.releaseInfo) || 0;
         const entry = {
-          preview: { ...preview, releaseInfo: year ? String(year) : void 0 },
+          preview: { ...preview2, releaseInfo: year ? String(year) : void 0 },
           downloads: stats.get(film.identifier) ?? 0,
           year,
-          searchText: searchText(meta, preview.name)
+          searchText: searchText(meta, preview2.name)
         };
         return matches(entry, tokens) ? entry : null;
       })
@@ -564,9 +596,9 @@ var KinoraOpenStreamsPlugin = (() => {
       CURATED_SERIES.map(async (series) => {
         const meta = await archive.metadata(series.identifier);
         if (!isCuratedSeriesItem(series.identifier, meta)) return null;
-        const preview = previewFromMetadata(series.identifier, meta, { type: "series", name: series.name, year: series.year });
+        const preview2 = previewFromMetadata(series.identifier, meta, { type: "series", name: series.name, year: series.year });
         const entry = {
-          preview: { ...preview, releaseInfo: String(series.year) },
+          preview: { ...preview2, releaseInfo: String(series.year) },
           downloads: stats.get(series.identifier) ?? 0,
           year: series.year,
           searchText: `${searchText(meta, series.name)} ${textValue(meta.metadata.subject)}`.toLowerCase()
@@ -6151,7 +6183,7 @@ var KinoraOpenStreamsPlugin = (() => {
     }
   }
   function buildMetaPreview(source, id, input) {
-    const preview = {
+    const preview2 = {
       id,
       type: "movie",
       name: input.name,
@@ -6161,8 +6193,8 @@ var KinoraOpenStreamsPlugin = (() => {
       posterShape: "poster",
       behaviorHints: { defaultVideoId: id }
     };
-    if (input.poster) preview.background = input.poster;
-    return preview;
+    if (input.poster) preview2.background = input.poster;
+    return preview2;
   }
   function matchSearch(name, description, year, search) {
     const tokens = searchTokens(search).map((t) => t.toLowerCase());
@@ -6859,38 +6891,38 @@ ${quality} \xB7 HTTPS \xB7 ${source.name}`,
       remember3(this.metaCache, key, imdbId, CINEMETA_CACHE_TTL_MS);
       return imdbId;
     }
-    async search(request) {
-      const type = request.type === "series" ? "series" : "movie";
-      const title = cleanText2(request.title, 160);
+    async search(request2) {
+      const type = request2.type === "series" ? "series" : "movie";
+      const title = cleanText2(request2.title, 160);
       if (!title) return [];
-      const explicitImdb = typeof request.imdbId === "string" && /^tt\d{5,10}$/.test(request.imdbId.trim()) ? request.imdbId.trim() : "";
-      const season = Number.isInteger(request.season) && (request.season ?? -1) >= 0 ? request.season : void 0;
-      const episode = Number.isInteger(request.episode) && (request.episode ?? -1) >= 0 ? request.episode : void 0;
+      const explicitImdb = typeof request2.imdbId === "string" && /^tt\d{5,10}$/.test(request2.imdbId.trim()) ? request2.imdbId.trim() : "";
+      const season = Number.isInteger(request2.season) && (request2.season ?? -1) >= 0 ? request2.season : void 0;
+      const episode = Number.isInteger(request2.episode) && (request2.episode ?? -1) >= 0 ? request2.episode : void 0;
       const cacheKey = JSON.stringify({
         type,
         title: title.toLowerCase(),
-        year: request.year ?? null,
+        year: request2.year ?? null,
         season: season ?? null,
         episode: episode ?? null,
         imdbId: explicitImdb || null,
-        videoHash: request.videoHash ?? null,
-        videoSize: request.videoSize ?? null,
-        filename: request.filename ?? null
+        videoHash: request2.videoHash ?? null,
+        videoSize: request2.videoSize ?? null,
+        filename: request2.filename ?? null
       });
       if (this.cacheTtlMs > 0) {
         const cached = this.subtitleCache.get(cacheKey);
         if (cached && cached.expires > Date.now()) return cached.value.map((subtitle) => ({ ...subtitle }));
       }
-      const imdbId = explicitImdb || await this.resolveImdbId(type, title, request.year);
+      const imdbId = explicitImdb || await this.resolveImdbId(type, title, request2.year);
       if (!imdbId) return [];
       if (type === "series" && (season === void 0 || episode === void 0)) return [];
       const baseId = type === "series" ? `${imdbId}:${season}:${episode}` : imdbId;
       const extras = [];
-      if (request.videoHash) extras.push(`videoHash=${encodeURIComponent(cleanText2(request.videoHash, 80))}`);
-      if (request.videoSize && Number.isFinite(request.videoSize) && request.videoSize > 0) {
-        extras.push(`videoSize=${Math.round(request.videoSize)}`);
+      if (request2.videoHash) extras.push(`videoHash=${encodeURIComponent(cleanText2(request2.videoHash, 80))}`);
+      if (request2.videoSize && Number.isFinite(request2.videoSize) && request2.videoSize > 0) {
+        extras.push(`videoSize=${Math.round(request2.videoSize)}`);
       }
-      if (request.filename) extras.push(`filename=${encodeURIComponent(cleanText2(request.filename, 200))}`);
+      if (request2.filename) extras.push(`filename=${encodeURIComponent(cleanText2(request2.filename, 200))}`);
       const extraPath = extras.length > 0 ? `/${extras.join("&")}` : "";
       const url = `${this.opensubtitlesBase}/subtitles/${type}/${baseId}${extraPath}.json`;
       const raw = await this.fetchJson(url);
@@ -8171,6 +8203,9 @@ ${formatSize(hit.size)} \xB7 ${hit.quality} \xB7 BitTorrent \xB7 ${hit.siteName}
     const manifestBody = () => manifest(sources.list(), { subtitles: true });
     const catalog = async (type, id, search, skip) => {
       const rows = 24;
+      if (type === "movie" && id === "cinema-movies" || type === "series" && id === "cinema-series") {
+        return cinemaCatalog(fetchImpl, type, search, skip, rows);
+      }
       if (id.startsWith("custom-")) {
         if (type !== "movie") return { metas: [] };
         return sources.catalog(id.slice("custom-".length), { search, skip, rows });
@@ -8206,6 +8241,7 @@ ${formatSize(hit.size)} \xB7 ${hit.quality} \xB7 BitTorrent \xB7 ${hit.siteName}
       }), cacheMaxAge: 600, staleRevalidate: 3600 };
     };
     const meta = async (type, id) => {
+      if (id.startsWith("tt")) return cinemaMeta(fetchImpl, type, id);
       if (id.startsWith("cs:")) return sources.metaForItem(id);
       const identifier = identifierFromItemId(id);
       if (!identifier) throw new Error("unknown item id");

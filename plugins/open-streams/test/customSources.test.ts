@@ -345,7 +345,7 @@ describe("custom source HTTP API", () => {
       resources: Array<string | { name: string; idPrefixes?: string[] }>;
     };
     assert.ok(manifest.catalogs.some((c) => c.id === "custom-openfilms" && c.name === "Open Films"));
-    assert.deepEqual(manifest.idPrefixes, ["ia:", "cs:"]);
+    assert.deepEqual(manifest.idPrefixes, ["ia:", "cs:", "tt"]);
     assert.ok(manifest.resources.some((r) => typeof r === "object" && r.name === "stream" && r.idPrefixes?.includes("cs:")));
 
     const catalog = (await (await fetch(`${addon.url}/catalog/movie/custom-openfilms.json`)).json()) as {

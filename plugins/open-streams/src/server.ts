@@ -2,6 +2,7 @@
 // stream resources for films and series) plus a ranged BitTorrent stream
 // endpoint for the Kinora player (or any other player).
 
+import { cinemaCatalog, cinemaMeta } from "./cinemeta.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -584,6 +585,10 @@ export function createAddon(options: AddonOptions = {}): Addon {
         const skip = parseSkip(extra.get("skip") ?? "0");
         const rows = 24;
 
+        if ((type === "movie" && catalogId === "cinema-movies") || (type === "series" && catalogId === "cinema-series")) {
+          sendJson(res, 200, await cinemaCatalog(fetch, type, search, skip, rows), head);
+          return;
+        }
         if (catalogId.startsWith(CUSTOM_CATALOG_PREFIX)) {
           const sourceId = catalogId.slice(CUSTOM_CATALOG_PREFIX.length);
           const source = sources.get(sourceId);
@@ -622,6 +627,10 @@ export function createAddon(options: AddonOptions = {}): Addon {
         const itemId = decodePart(match[2]!);
         if (!itemId || (type !== "movie" && type !== "series")) {
           sendJson(res, 404, { error: "not found" }, head);
+          return;
+        }
+        if (/^tt\d{5,10}$/.test(itemId)) {
+          sendJson(res, 200, await cinemaMeta(fetch, type, itemId), head);
           return;
         }
         if (itemId.startsWith(CUSTOM_ID_PREFIX)) {

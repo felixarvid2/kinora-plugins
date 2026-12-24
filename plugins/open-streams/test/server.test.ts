@@ -273,9 +273,9 @@ describe("Open Streams add-on HTTP", () => {
     assert.deepEqual(body.types, ["movie", "series"]);
     assert.deepEqual(
       body.catalogs.map((c) => `${c.type}:${c.id}`),
-      ["movie:movies-popular", "movie:movies-newest", "series:series-popular", "series:series-newest"],
+      ["movie:cinema-movies", "series:cinema-series", "movie:movies-popular", "movie:movies-newest", "series:series-popular", "series:series-newest"],
     );
-    assert.deepEqual(body.idPrefixes, ["ia:"]);
+    assert.deepEqual(body.idPrefixes, ["ia:", "tt"]);
   });
 
   it("answers catalog searches with previews and passes the search and policies upstream", async () => {

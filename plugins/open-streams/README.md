@@ -148,7 +148,7 @@ The add-on can scrape pages the user chooses on top of the Internet Archive cata
 
 | Route | Answer |
 | --- | --- |
-| `GET /manifest.json` | Add-on manifest: `movie` and `series`, four built-in catalogs, one `custom-<id>` catalog per added page, `ia:` and (when pages are added) `cs:` id prefixes. |
+| `GET /manifest.json` | Add-on manifest: `movie` and `series`, six built-in catalogs (including searchable Cinemeta metadata lists `cinema-movies` and `cinema-series` with `tt` IDs), one `custom-<id>` catalog per added page, `ia:` and (when pages are added) `cs:` id prefixes. |
 | `GET /catalog/:type/:id.json` | Catalog previews (`meta` preview objects). |
 | `GET /catalog/:type/:id/search=...&skip=...json` | Same, filtered and paged. Query-string parameters work too. |
 | `GET /meta/:type/:id.json` | Film metadata, or series metadata with a `videos` episode list. |

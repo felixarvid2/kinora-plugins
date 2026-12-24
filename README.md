@@ -36,7 +36,9 @@ Then open **Streams** in Kinora. The defaults are `127.0.0.1:8787` and a cache f
 
 The Kinora plugin works on Android with no server: open **More → Streams** and press **Install**. Kinora 0.2.0 and older cannot run it, but can instead run the Node add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` on the Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
 
-The add-on has four catalogs:
+The add-on has six catalogs:
+
+- **Popular Movies · Cinemeta** and **Popular Series · Cinemeta** — searchable mainstream titles with IMDb links and series episodes. These lists provide metadata only. Playback requires a compatible stream provider. Searches in these lists go to v3-cinemeta.strem.io.
 
 - **Popular Movies** — the Archive's open film collections, sorted by downloads, with a live search.
 - **Newest Movies** — hand-checked open films (Blender open movies and similar), newest first.

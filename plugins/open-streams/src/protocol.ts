@@ -35,7 +35,7 @@ export const CATALOG_MOVIES_NEWEST = "movies-newest";
 export const CATALOG_SERIES_POPULAR = "series-popular";
 export const CATALOG_SERIES_NEWEST = "series-newest";
 
-export type CatalogId = typeof CATALOG_MOVIES_POPULAR | typeof CATALOG_MOVIES_NEWEST | typeof CATALOG_SERIES_POPULAR | typeof CATALOG_SERIES_NEWEST;
+export type CatalogId = "cinema-movies" | "cinema-series" | typeof CATALOG_MOVIES_POPULAR | typeof CATALOG_MOVIES_NEWEST | typeof CATALOG_SERIES_POPULAR | typeof CATALOG_SERIES_NEWEST;
 
 export interface CatalogExtra {
   name: string;
@@ -134,6 +134,8 @@ export function manifest(customSources: CustomSource[] = [], options: { subtitle
   const prefixes = customSources.length > 0 ? ["ia:", "cs:"] : ["ia:"];
   const subtitlesEnabled = options.subtitles !== false;
   const catalogs: Manifest["catalogs"] = [
+    { type: "movie", id: "cinema-movies", name: "Popular Movies · Cinemeta", extra: [{ name: "search" }, { name: "skip" }] },
+    { type: "series", id: "cinema-series", name: "Popular Series · Cinemeta", extra: [{ name: "search" }, { name: "skip" }] },
     { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: [{ name: "search", isRequired: false }] },
     { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: [{ name: "search", isRequired: false }] },
     { type: "series", id: CATALOG_SERIES_POPULAR, name: "Popular Series", extra: [{ name: "search", isRequired: false }] },
@@ -152,16 +154,16 @@ export function manifest(customSources: CustomSource[] = [], options: { subtitle
     version: ADDON_VERSION,
     name: "Open Streams",
     description:
-      "Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes, other public indexers and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback, and subtitles come from OpenSubtitles through Stremio's subtitle resource.",
+      "Popular movies and series from Cinemeta. Public-domain and openly licensed films and series from the Internet Archive, plus torrents from the sites Torrentio scrapes, other public indexers and pages the user adds to scrape. Streams are looked up live and played peer-to-peer, with a direct HTTPS source from the Archive as a fallback, and subtitles come from OpenSubtitles through Stremio's subtitle resource.",
     resources: [
       "catalog",
-      { name: "meta", types: ["movie", "series"], idPrefixes: prefixes },
+      { name: "meta", types: ["movie", "series"], idPrefixes: [...prefixes, "tt"] },
       { name: "stream", types: ["movie", "series"], idPrefixes: prefixes },
       ...(subtitlesEnabled ? [{ name: "subtitles", types: ["movie", "series"], idPrefixes: prefixes }] : []),
     ],
     types: ["movie", "series"],
     catalogs,
-    idPrefixes: prefixes,
+    idPrefixes: [...prefixes, "tt"],
   };
 }
 

@@ -2,6 +2,7 @@
 // scrapers, subtitles and custom pages as the add-on, bundled to run inside
 // Kinora's page without a separate server.
 
+import { cinemaCatalog, cinemaMeta } from "../src/cinemeta.js";
 import {
   ArchiveClient,
   archiveDownloadUrl,
@@ -269,6 +270,9 @@ export function create(host: PluginHost) {
 
   const catalog = async (type: "movie" | "series", id: string, search: string, skip: number): Promise<CatalogResponse> => {
     const rows = 24;
+    if ((type === "movie" && id === "cinema-movies") || (type === "series" && id === "cinema-series")) {
+      return cinemaCatalog(fetchImpl, type, search, skip, rows);
+    }
     if (id.startsWith("custom-")) {
       if (type !== "movie") return { metas: [] };
       return sources.catalog(id.slice("custom-".length), { search, skip, rows });
@@ -306,6 +310,7 @@ export function create(host: PluginHost) {
   };
 
   const meta = async (type: "movie" | "series", id: string) => {
+    if (id.startsWith("tt")) return cinemaMeta(fetchImpl, type, id);
     if (id.startsWith("cs:")) return sources.metaForItem(id);
     const identifier = identifierFromItemId(id);
     if (!identifier) throw new Error("unknown item id");
