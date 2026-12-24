@@ -10,7 +10,7 @@ Plugins and add-ons for [Kinora](https://github.com/felixarvid2/Kinora), a local
 
 Open Streams comes in two forms with the same catalogs, scrapers, subtitles and custom pages:
 
-- **Kinora plugin** — comes with Kinora versions after 0.2.0: open **Streams** and press **Install**. In Kinora 0.2.0, install `open-streams-kinora-plugin-0.1.0.zip` from the release through **Plugins → Install plugin…** (unpack it first; the folder holds `kinora-plugin.toml` and `plugin.js`). It runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
+- **Kinora plugin** — comes with Kinora versions after 0.2.0: open **Streams** and press **Install**. `open-streams-kinora-plugin-0.1.0.zip` from the release can also be unpacked and installed through **Plugins → Install plugin…**. Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it needs an update or the Node add-on. It runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
 - **Stremio-protocol add-on** — a small local Node HTTP server for other Stremio-compatible clients, and for older Kinora builds that only speak HTTP. It serves the manifest URL:
 
 ```
@@ -34,7 +34,7 @@ Then open **Streams** in Kinora. The defaults are `127.0.0.1:8787` and a cache f
 
 ### Android
 
-The Kinora plugin works on Android with no server: open **More → Streams** and press **Install** (in Kinora 0.2.0: after installing the plugin folder). Older Kinora builds without stream-plugin support can instead run the Node add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` on the Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
+The Kinora plugin works on Android with no server: open **More → Streams** and press **Install**. Kinora 0.2.0 and older cannot run it, but can instead run the Node add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` on the Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
 
 The add-on has four catalogs:
 
