@@ -1,6 +1,6 @@
 id = "org.kinora.open-streams"
 name = "Open Streams"
-version = "0.2.0"
+version = "0.2.3"
 description = "Cinemeta catalogs, Internet Archive films and series, torrent indexers, subtitles and pages you add. Runs inside Kinora without a separate server."
 author = "Kinora"
 api = "0.1"

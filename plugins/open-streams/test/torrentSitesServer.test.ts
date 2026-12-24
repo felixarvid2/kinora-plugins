@@ -118,6 +118,13 @@ before(async () => {
     cacheDir: "/tmp/kinora-open-streams-site-test-unused",
     archive: fakeArchive,
     engine: fakeEngine,
+    cinemaFetch: async url => {
+      const series = String(url).includes("/series/");
+      return Response.json({ meta: {
+        id: "tt1234567", type: series ? "series" : "movie",
+        name: series ? "Pioneer One" : "A Sample Film", releaseInfo: series ? "2010" : "1999",
+      } });
+    },
     torrentSites: sites,
     sourcesFile: "/tmp/kinora-open-streams-site-test-sources.json",
   });
@@ -129,6 +136,17 @@ after(async () => {
 });
 
 describe("torrent indexer integration", () => {
+  it("resolves Cinemeta movies and episodes through the configured sites", async () => {
+    for (const [path, count] of [
+      ["movie/tt1234567", 1], ["series/tt1234567%3A1%3A1", 1],
+      ["series/tt1234567", 0], ["movie/tt1234567%3A1%3A1", 0],
+    ] as const) {
+      const response = await fetch(`${addon.url}/stream/${path}.json`);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).streams.length, count);
+    }
+  });
+
   it("lists the enabled sites and reports them in health", async () => {
     const res = await fetch(`${addon.url}/sites`);
     assert.equal(res.status, 200);

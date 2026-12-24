@@ -10,7 +10,7 @@ Plugins and add-ons for [Kinora](https://github.com/felixarvid2/Kinora), a local
 
 Open Streams comes in two forms with the same catalogs, scrapers, subtitles and custom pages:
 
-- **Kinora plugin** — comes with Kinora versions after 0.2.0: open **Streams** and press **Install**. `open-streams-kinora-plugin-0.2.0.zip` from the release can also be unpacked and installed through **Plugins → Install plugin…**. Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it needs an update or the Node add-on. It runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
+- **Kinora plugin** — comes with Kinora versions after 0.2.0: open **Streams** and press **Install**. `open-streams-kinora-plugin-0.2.3.zip` from the release can also be unpacked and installed through **Plugins → Install plugin…**. Kinora 0.2.0 refuses to run the script of an installed stream plugin, so it needs an update or the Node add-on. It runs inside Kinora; no Node server or computer on the network is needed. Kinora's built-in BitTorrent client handles torrent sources, and the player's "Find subtitles…" uses the same plugin.
 - **Stremio-protocol add-on** — a small local Node HTTP server for other Stremio-compatible clients, and for older Kinora builds that only speak HTTP. It serves the manifest URL:
 
 ```
@@ -29,21 +29,21 @@ Then open **Streams** in Kinora. The defaults are `127.0.0.1:8787` and a cache f
 
 ### Which zip to install
 
-- `open-streams-kinora-plugin-0.2.0.zip` — unpack it and choose the folder in Kinora's **Plugins → Install plugin…**. It contains `kinora-plugin.toml` and `plugin.js`.
-- `open-streams-0.2.0.zip` — the Node Stremio-platform add-on. Do **not** pass this to Plugins → Install plugin…; it has no `kinora-plugin.toml`. Run it with `npm start` and point Kinora's **Streams** page at `http://<computer>:8787`, or use it from another Stremio client.
+- `open-streams-kinora-plugin-0.2.3.zip` — unpack it and choose the folder in Kinora's **Plugins → Install plugin…**. It contains `kinora-plugin.toml` and `plugin.js`.
+- `open-streams-0.2.3.zip` — the Node Stremio-platform add-on. Do **not** pass this to Plugins → Install plugin…; it has no `kinora-plugin.toml`. Run it with `npm start` and point Kinora's **Streams** page at `http://<computer>:8787`, or use it from another Stremio client.
 
 ### Android
 
-The Kinora plugin works on Android with no server: open **More → Streams** and press **Install**. Kinora 0.2.0 and older cannot run it, but can instead run the Node add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` on the Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.2:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
+The Kinora plugin works on Android with no server: open **More → Streams** and press **Install**. Kinora 0.2.0 and older cannot run it, but can instead run the Node add-on on a computer on the same network with `npm start -- --host 0.0.0.0` and enter `http://<computer-ip>:8787` on the Streams page. Loopback, private LAN addresses (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`) and `*.local` names are accepted. On an emulator `10.0.2.3:8787` or `adb reverse tcp:8787 tcp:8787` reaches the computer too.
 
 The add-on has six catalogs:
 
-- **Popular Movies · Cinemeta** and **Popular Series · Cinemeta** — searchable mainstream titles with IMDb links and series episodes. These lists provide metadata only. Playback requires a compatible stream provider. Searches in these lists go to v3-cinemeta.strem.io.
+- **Popular Movies · Cinemeta** and **Popular Series · Cinemeta** — searchable mainstream titles with IMDb links and series episodes. Cinemeta provides metadata. Open Streams searches configured indexers for playback sources when you select a movie or episode. Searches in these lists go to v3-cinemeta.strem.io.
 
-- **Popular Movies** — the Archive's open film collections, sorted by downloads, with a live search.
-- **Newest Movies** — hand-checked open films (Blender open movies and similar), newest first.
-- **Popular Series** — verified public-domain and open series with their episodes.
-- **Newest Series** — the same series, newest first.
+- **Popular Movies** — Cinemeta first, then the Archive’s open film collections, sorted by downloads, with a live search.
+- **Newest Movies** — Cinemeta releases by date, then hand-checked open films.
+- **Popular Series** — Cinemeta first, then verified public-domain and open series with their episodes.
+- **Newest Series** — Cinemeta releases by date, then verified open series.
 
 Every source carries a quality label (`4K`, `1080p`, `720p`, `480p`, and so on). Torrent sources come first, with a direct HTTPS source from the Internet Archive as a fallback. For a series, pick an episode and then a source.
 

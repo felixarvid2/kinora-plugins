@@ -217,6 +217,7 @@ before(async () => {
   upstreamUrl = `http://127.0.0.1:${address.port}`;
   testDir = mkdtempSync(join(tmpdir(), "kinora-open-streams-test-"));
   addon = createAddon({
+    cinemaFetch: async () => Response.json({ metas: [] }),
     host: "127.0.0.1",
     port: 0,
     cacheDir: "/tmp/kinora-open-streams-test-unused",
@@ -394,7 +395,7 @@ describe("Open Streams add-on HTTP", () => {
   it("returns an empty stream list for closed items and ids from other add-ons", async () => {
     const closed = (await (await fetch(`${addon.url}/stream/movie/ia:closed.json`)).json()) as { streams: unknown[] };
     assert.deepEqual(closed.streams, []);
-    const foreign = (await (await fetch(`${addon.url}/stream/movie/tt0133093.json`)).json()) as { streams: unknown[] };
+    const foreign = (await (await fetch(`${addon.url}/stream/movie/other:123.json`)).json()) as { streams: unknown[] };
     assert.deepEqual(foreign.streams, []);
   });
 
@@ -441,6 +442,6 @@ describe("Open Streams add-on HTTP", () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as { ok: boolean; version: string };
     assert.equal(body.ok, true);
-    assert.equal(body.version, "0.2.0");
+    assert.equal(body.version, "0.2.3");
   });
 });

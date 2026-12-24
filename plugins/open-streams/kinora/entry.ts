@@ -2,7 +2,7 @@
 // scrapers, subtitles and custom pages as the add-on, bundled to run inside
 // Kinora's page without a separate server.
 
-import { cinemaCatalog, cinemaMeta } from "../src/cinemeta.js";
+import { cinemaCatalog, cinemaMeta, cinemaStreamQuery, combinedCatalog } from "../src/cinemeta.js";
 import {
   ArchiveClient,
   archiveDownloadUrl,
@@ -20,7 +20,7 @@ import { curatedSeries } from "../src/curated.js";
 import { CustomSources, parseCustomItemId } from "../src/customSources.js";
 import { buildMagnetUri } from "../src/magnet.js";
 import {
-  CATALOG_ID,
+
   CATALOG_MOVIES_NEWEST,
   CATALOG_MOVIES_POPULAR,
   CATALOG_SERIES_NEWEST,
@@ -268,23 +268,27 @@ export function create(host: PluginHost) {
 
   const manifestBody = () => manifest(sources.list(), { subtitles: true });
 
-  const catalog = async (type: "movie" | "series", id: string, search: string, skip: number): Promise<CatalogResponse> => {
+  const catalog = async (type: "movie" | "series", id: string, search: string, skip: number, genre = ""): Promise<CatalogResponse> => {
     const rows = 24;
     if ((type === "movie" && id === "cinema-movies") || (type === "series" && id === "cinema-series")) {
       return cinemaCatalog(fetchImpl, type, search, skip, rows);
+    }
+    if ((type === "movie" && id === CATALOG_MOVIES_POPULAR) || (type === "series" && id === CATALOG_SERIES_POPULAR)) {
+      return combinedCatalog(fetchImpl, type, search, skip, rows, offset => type === "movie"
+        ? catalogForArchive(search, offset, rows)
+        : curatedSeriesCatalog(archive, { sort: "popular", search, skip: offset, rows }), genre);
     }
     if (id.startsWith("custom-")) {
       if (type !== "movie") return { metas: [] };
       return sources.catalog(id.slice("custom-".length), { search, skip, rows });
     }
-    if (type === "movie" && (id === CATALOG_MOVIES_POPULAR || id === CATALOG_ID || id === "open-streams")) {
+    if (type === "movie" && (id === "open-streams")) {
       return catalogForArchive(search, skip, rows);
     }
-    if (type === "movie" && id === CATALOG_MOVIES_NEWEST) {
-      return curatedMoviesCatalog(archive, { sort: "newest", search, skip, rows });
-    }
-    if (type === "series" && (id === CATALOG_SERIES_POPULAR || id === CATALOG_SERIES_NEWEST)) {
-      return curatedSeriesCatalog(archive, { sort: id === CATALOG_SERIES_NEWEST ? "newest" : "popular", search, skip, rows });
+    if ((type === "movie" && id === CATALOG_MOVIES_NEWEST) || (type === "series" && id === CATALOG_SERIES_NEWEST)) {
+      const archiveCatalog = type === "movie" ? curatedMoviesCatalog : curatedSeriesCatalog;
+      return combinedCatalog(fetchImpl, type, search, skip, rows,
+        offset => archiveCatalog(archive, { sort: "newest", search, skip: offset, rows }), genre, true);
     }
     throw new Error("unknown catalog");
   };
@@ -328,6 +332,10 @@ export function create(host: PluginHost) {
   };
 
   const streams = async (type: "movie" | "series", id: string): Promise<StreamsResponse> => {
+    if (id.startsWith("tt")) {
+      const query = await cinemaStreamQuery(fetchImpl, type, id);
+      return { streams: query ? await findSites(query) : [], cacheMaxAge: 300 };
+    }
     if (id.startsWith("cs:")) {
       const parsed = parseCustomItemId(id);
       if (!parsed) return { streams: [] };

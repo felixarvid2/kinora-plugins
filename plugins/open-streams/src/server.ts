@@ -2,7 +2,7 @@
 // stream resources for films and series) plus a ranged BitTorrent stream
 // endpoint for the Kinora player (or any other player).
 
-import { cinemaCatalog, cinemaMeta } from "./cinemeta.js";
+import { cinemaCatalog, cinemaMeta, cinemaStreamQuery, combinedCatalog } from "./cinemeta.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ import {
   parseYear,
   type ArchiveMetadata,
 } from "./archive.js";
-import { curatedMoviesCatalog, curatedSeriesCatalog, type CatalogSort } from "./catalog.js";
+import { curatedMoviesCatalog, curatedSeriesCatalog } from "./catalog.js";
 import { curatedSeries } from "./curated.js";
 import {
   CUSTOM_CATALOG_PREFIX,
@@ -29,7 +29,7 @@ import {
 } from "./customSources.js";
 import {
   ADDON_ID,
-  CATALOG_ID,
+
   CATALOG_MOVIES_NEWEST,
   CATALOG_MOVIES_POPULAR,
   CATALOG_SERIES_NEWEST,
@@ -61,6 +61,7 @@ export interface TorrentProvider {
 }
 
 export interface AddonOptions {
+  cinemaFetch?: typeof fetch;
   host?: string;
   port?: number;
   cacheDir?: string;
@@ -584,9 +585,10 @@ export function createAddon(options: AddonOptions = {}): Addon {
         const search = (extra.get("search") ?? "").trim().slice(0, 100);
         const skip = parseSkip(extra.get("skip") ?? "0");
         const rows = 24;
+        const genre = extra.get("genre") ?? "";
 
         if ((type === "movie" && catalogId === "cinema-movies") || (type === "series" && catalogId === "cinema-series")) {
-          sendJson(res, 200, await cinemaCatalog(fetch, type, search, skip, rows), head);
+          sendJson(res, 200, await cinemaCatalog(options.cinemaFetch ?? fetch, type, search, skip, rows), head);
           return;
         }
         if (catalogId.startsWith(CUSTOM_CATALOG_PREFIX)) {
@@ -599,18 +601,23 @@ export function createAddon(options: AddonOptions = {}): Addon {
           sendJson(res, 200, await sources.catalog(sourceId, { search, skip, rows }), head);
           return;
         }
-        if (type === "movie" && (catalogId === CATALOG_MOVIES_POPULAR || catalogId === CATALOG_ID || catalogId === "open-streams")) {
+        if ((type === "movie" && catalogId === CATALOG_MOVIES_POPULAR) || (type === "series" && catalogId === CATALOG_SERIES_POPULAR)) {
+          const page = await combinedCatalog(options.cinemaFetch ?? fetch, type, search, skip, rows, async offset => type === "movie"
+            ? catalogResponse(await archive.search({ text: search, skip: offset, rows }))
+            : curatedSeriesCatalog(archive, { sort: "popular", search, skip: offset, rows }), genre);
+          sendJson(res, 200, page, head);
+          return;
+        }
+        if (type === "movie" && catalogId === "open-streams") {
           const result = await archive.search({ text: search, skip, rows });
           sendJson(res, 200, catalogResponse(result), head);
           return;
         }
-        if (type === "movie" && catalogId === CATALOG_MOVIES_NEWEST) {
-          sendJson(res, 200, await curatedMoviesCatalog(archive, { sort: "newest", search, skip, rows }), head);
-          return;
-        }
-        if (type === "series" && (catalogId === CATALOG_SERIES_POPULAR || catalogId === CATALOG_SERIES_NEWEST)) {
-          const sort: CatalogSort = catalogId === CATALOG_SERIES_NEWEST ? "newest" : "popular";
-          sendJson(res, 200, await curatedSeriesCatalog(archive, { sort, search, skip, rows }), head);
+        if ((type === "movie" && catalogId === CATALOG_MOVIES_NEWEST) || (type === "series" && catalogId === CATALOG_SERIES_NEWEST)) {
+          const archiveCatalog = type === "movie" ? curatedMoviesCatalog : curatedSeriesCatalog;
+          const page = await combinedCatalog(options.cinemaFetch ?? fetch, type, search, skip, rows,
+            offset => archiveCatalog(archive, { sort: "newest", search, skip: offset, rows }), genre, true);
+          sendJson(res, 200, page, head);
           return;
         }
         sendJson(res, 404, { error: "unknown catalog" }, head);
@@ -630,7 +637,7 @@ export function createAddon(options: AddonOptions = {}): Addon {
           return;
         }
         if (/^tt\d{5,10}$/.test(itemId)) {
-          sendJson(res, 200, await cinemaMeta(fetch, type, itemId), head);
+          sendJson(res, 200, await cinemaMeta(options.cinemaFetch ?? fetch, type, itemId), head);
           return;
         }
         if (itemId.startsWith(CUSTOM_ID_PREFIX)) {
@@ -717,6 +724,13 @@ export function createAddon(options: AddonOptions = {}): Addon {
         const empty: StreamsResponse = { streams: [] };
         if (!itemId || (type !== "movie" && type !== "series")) {
           sendJson(res, 200, empty, head);
+          return;
+        }
+
+        if (itemId.startsWith("tt")) {
+          const query = await cinemaStreamQuery(options.cinemaFetch ?? fetch, type, itemId);
+          const streams = query ? await indexerStreams(query, query) : [];
+          sendJson(res, 200, { streams, cacheMaxAge: 300 }, head);
           return;
         }
 

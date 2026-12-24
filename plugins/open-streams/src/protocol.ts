@@ -133,13 +133,15 @@ export interface TorrentFileInfo {
 export function manifest(customSources: CustomSource[] = [], options: { subtitles?: boolean } = {}): Manifest {
   const prefixes = customSources.length > 0 ? ["ia:", "cs:"] : ["ia:"];
   const subtitlesEnabled = options.subtitles !== false;
+  const genres = "Action Adventure Animation Biography Comedy Crime Documentary Drama Family Fantasy History Horror Mystery Romance Sci-Fi Sport Thriller War Western".split(" ");
+  const filters = [{ name: "search", isRequired: false }, { name: "genre", options: genres }];
   const catalogs: Manifest["catalogs"] = [
     { type: "movie", id: "cinema-movies", name: "Popular Movies · Cinemeta", extra: [{ name: "search" }, { name: "skip" }] },
     { type: "series", id: "cinema-series", name: "Popular Series · Cinemeta", extra: [{ name: "search" }, { name: "skip" }] },
-    { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: [{ name: "search", isRequired: false }] },
-    { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: [{ name: "search", isRequired: false }] },
-    { type: "series", id: CATALOG_SERIES_POPULAR, name: "Popular Series", extra: [{ name: "search", isRequired: false }] },
-    { type: "series", id: CATALOG_SERIES_NEWEST, name: "Newest Series", extra: [{ name: "search", isRequired: false }] },
+    { type: "movie", id: CATALOG_MOVIES_POPULAR, name: "Popular Movies", extra: filters },
+    { type: "movie", id: CATALOG_MOVIES_NEWEST, name: "Newest Movies", extra: filters },
+    { type: "series", id: CATALOG_SERIES_POPULAR, name: "Popular Series", extra: filters },
+    { type: "series", id: CATALOG_SERIES_NEWEST, name: "Newest Series", extra: filters },
   ];
   for (const source of customSources) {
     catalogs.push({
@@ -158,7 +160,7 @@ export function manifest(customSources: CustomSource[] = [], options: { subtitle
     resources: [
       "catalog",
       { name: "meta", types: ["movie", "series"], idPrefixes: [...prefixes, "tt"] },
-      { name: "stream", types: ["movie", "series"], idPrefixes: prefixes },
+      { name: "stream", types: ["movie", "series"], idPrefixes: [...prefixes, "tt"] },
       ...(subtitlesEnabled ? [{ name: "subtitles", types: ["movie", "series"], idPrefixes: prefixes }] : []),
     ],
     types: ["movie", "series"],
